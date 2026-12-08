@@ -234,10 +234,16 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'android' ? 'height' : undefined}>
+      {/* iOS: the ScrollView itself makes room for the keyboard, so the "Add"
+          button next to the service fields scrolls into view instead of
+          sitting under it. keyboardShouldPersistTaps lets that first tap on
+          "Add" register while the keyboard is still open. */}
       <ScrollView
         style={styles.container}
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
       >
         <Text style={styles.title}>{listingId ? 'Edit listing' : 'New listing'}</Text>
         <Text style={styles.subtitle}>This is what customers see when they view this listing.</Text>
@@ -487,6 +493,7 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             value={newServiceName}
             onChangeText={setNewServiceName}
             placeholder="Service..."
+            returnKeyType="next"
             placeholderTextColor={colors.textFaint}
             selectionColor={colors.primary}
           />

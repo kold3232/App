@@ -354,7 +354,7 @@ export default function DashboardScreen() {
                         <Button title="Cancel" variant="outline" onPress={() => setCompletingId(null)} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Button title="Finish job" onPress={() => confirmCompleting(item.id)} />
+                        <Button title="Finish job" variant="accent" onPress={() => confirmCompleting(item.id)} />
                       </View>
                     </View>
                   </View>
@@ -412,7 +412,7 @@ export default function DashboardScreen() {
                               }}
                             />
                           ) : (
-                            <Button title="Finish job" onPress={() => startCompleting(item.id, item.quotedAmount)} />
+                            <Button title="Finish job" variant="accent" onPress={() => startCompleting(item.id, item.quotedAmount)} />
                           )}
                         </View>
                       )}

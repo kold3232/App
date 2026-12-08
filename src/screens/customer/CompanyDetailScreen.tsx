@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dimensions, FlatList, Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button, Card, EmptyState, RatingBadge, SectionLabel } from '../../components/ui';
+import { Button, Card, RatingBadge, SectionLabel } from '../../components/ui';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
@@ -104,11 +104,11 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         )}
       </Card>
 
-      <Card style={{ marginTop: spacing.md }}>
-        <SectionLabel>Gallery</SectionLabel>
-        {gallery.length === 0 ? (
-          <EmptyState icon="images-outline" title="No photos yet" subtitle="This business hasn't added any portfolio photos." />
-        ) : (
+      {/* Empty Gallery and Reviews boxes are hidden rather than shown as
+          "No photos yet" / "No reviews yet": they made new listings look empty. */}
+      {gallery.length > 0 && (
+        <Card style={{ marginTop: spacing.md }}>
+          <SectionLabel>Gallery</SectionLabel>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.galleryRow}>
             {gallery.map((image, index) => (
               <Pressable key={image.id} onPress={() => setViewerIndex(index)}>
@@ -116,15 +116,13 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
               </Pressable>
             ))}
           </ScrollView>
-        )}
-      </Card>
+        </Card>
+      )}
 
-      <Card style={{ marginTop: spacing.md, marginBottom: spacing.lg }}>
-        <SectionLabel>Reviews</SectionLabel>
-        {companyReviews.length === 0 ? (
-          <EmptyState icon="chatbubble-ellipses-outline" title="No reviews yet" subtitle="Be the first to leave a review after a job is done." />
-        ) : (
-          companyReviews.map((review) => (
+      {companyReviews.length > 0 && (
+        <Card style={{ marginTop: spacing.md }}>
+          <SectionLabel>Reviews</SectionLabel>
+          {companyReviews.map((review) => (
             <View key={review.id} style={styles.reviewRow}>
               <View style={styles.reviewHeader}>
                 <StarRating rating={review.rating} size={14} />
@@ -132,9 +130,22 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
               </View>
               {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
             </View>
-          ))
-        )}
-      </Card>
+          ))}
+        </Card>
+      )}
+
+      <View style={{ height: spacing.lg }} />
+
+      {/* Unavailable businesses can still be asked for a quote; the note just
+          sets expectations on reply time. */}
+      {!company.availableNow && (
+        <View style={styles.unavailableNote}>
+          <Ionicons name="time-outline" size={15} color={colors.textMuted} />
+          <Text style={styles.unavailableNoteText}>
+            {company.name} isn't available right now. You can still request a quote, but replies may be slower.
+          </Text>
+        </View>
+      )}
 
       {/* Booking a slot outright is opt-in per business — most price the job
           first. Where it is off, asking for a quote is the only route. */}
@@ -142,13 +153,14 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         <View style={{ marginBottom: spacing.sm }}>
           <Button
             title="Book a time"
+            variant="accent"
             onPress={() => navigation.navigate('InstantBook', { companyId: company.id })}
           />
         </View>
       )}
       <Button
         title="Request a quote"
-        variant={company.liveBookingEnabled ? 'outline' : 'primary'}
+        variant={company.liveBookingEnabled ? 'outline' : 'accent'}
         onPress={() =>
           navigation.navigate('RequestQuote', {
             companyId: company.id,
@@ -186,6 +198,16 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
+  unavailableNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginBottom: spacing.md,
+  },
+  unavailableNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.textMuted },
   banner: {
     height: 140,
     borderRadius: radius.lg,
