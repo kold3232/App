@@ -91,13 +91,7 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
 
 export function RatingBadge({ rating, reviewCount }: { rating: number; reviewCount: number }) {
   // A business with no reviews yet shows "New" instead of a dead "0.0 (0)".
-  if (reviewCount === 0) {
-    return (
-      <View style={styles.newBadge}>
-        <Text style={styles.newBadgeText}>New</Text>
-      </View>
-    );
-  }
+  if (reviewCount === 0) return <NewBadge />;
   return (
     <View style={styles.ratingRow}>
       <Text style={styles.ratingStar}>★</Text>
@@ -118,6 +112,15 @@ export function ListingStatusPill({ status }: { status: 'pending' | 'approved' |
   return (
     <View style={[styles.statusBadge, { backgroundColor: map.bg, alignSelf: 'flex-start' }]}>
       <Text style={[styles.statusBadgeText, { color: map.fg }]}>{map.label}</Text>
+    </View>
+  );
+}
+
+// onPhoto: a white pill for sitting on top of a cover photo.
+export function NewBadge({ onPhoto }: { onPhoto?: boolean }) {
+  return (
+    <View style={[styles.newBadge, onPhoto && { backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 4 }]}>
+      <Text style={styles.newBadgeText}>New</Text>
     </View>
   );
 }
@@ -339,4 +342,3 @@ const styles = StyleSheet.create({
   selectOptionText: { fontSize: 15, color: colors.text },
   selectOptionTextSelected: { fontWeight: '700', color: colors.primary },
 });
-

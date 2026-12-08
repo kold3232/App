@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BusinessCard } from '../../components/BusinessCard';
 import { Card, Chip, EmptyState, RatingBadge, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
@@ -114,49 +115,10 @@ export default function CompanyListScreen({ route, navigation }: Props) {
         }
         ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
         renderItem={({ item }) => (
-          <Pressable
+          <BusinessCard
+            company={item}
             onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id, prefillFromRequestId })}
-          >
-            {({ pressed }) => (
-              <Card style={pressed && styles.cardPressed}>
-                <View style={styles.row}>
-                  {item.coverPhotoUrl ? (
-                    <Image source={{ uri: item.coverPhotoUrl }} style={styles.avatar} resizeMode="cover" />
-                  ) : (
-                    <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: item.color }]}>
-                      <Text style={styles.avatarText}>{item.name.charAt(0)}</Text>
-                    </View>
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.companyName}>{item.name}</Text>
-                    <Text style={styles.tagline} numberOfLines={1}>
-                      {item.tagline}
-                    </Text>
-                    <View style={styles.metaRow}>
-                      <RatingBadge rating={item.rating} reviewCount={item.reviewCount} />
-                      <Text style={styles.dot}>·</Text>
-                      <Text style={styles.priceRange}>{item.priceRange}</Text>
-                      {/* Skip the second "New" when the rating badge already says it. */}
-                      {(item.yearsActive > 0 || item.reviewCount > 0) && (
-                        <>
-                          <Text style={styles.dot}>·</Text>
-                          <Text style={styles.years}>{item.yearsActive > 0 ? `${item.yearsActive} yrs` : 'New'}</Text>
-                        </>
-                      )}
-                    </View>
-                    {/* Only shown once there are enough replies behind it to
-                        be a habit rather than a coincidence. */}
-                    {item.medianReplyMinutes != null && (
-                      <View style={styles.replyRow}>
-                        <Ionicons name="flash-outline" size={12} color={colors.success} />
-                        <Text style={styles.replyText}>{describeReplySpeed(item.medianReplyMinutes)}</Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              </Card>
-            )}
-          </Pressable>
+          />
         )}
       />
     </View>

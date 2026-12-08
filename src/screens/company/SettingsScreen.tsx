@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DeleteAccountRow } from '../../components/DeleteAccountRow';
 import { LegalTextModal } from '../../components/LegalTextModal';
-import { Button, Card, SectionLabel } from '../../components/ui';
+import { BusinessTile } from '../../components/BusinessCard';
 import { LEGAL_LAST_UPDATED, PRIVACY_SECTIONS, TERMS_SECTIONS } from '../../data/legalContent';
 import { useApp } from '../../context/AppContext';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction } from '../../utils/alert';
 
 export default function SettingsScreen() {
@@ -30,82 +31,77 @@ export default function SettingsScreen() {
     confirmAction('Log out', 'You will need to log in again to manage your business.', 'Log out', signOutBusiness);
   }
 
+  type RowProps = { icon: React.ComponentProps<typeof Ionicons>['name']; label: string; right?: React.ReactNode; onPress: () => void; first?: boolean };
+  function Row({ icon, label, right, onPress, first }: RowProps) {
+    return (
+      <Pressable style={({ pressed }) => [styles.row, !first && styles.rowDivider, pressed && { opacity: 0.7 }]} onPress={onPress}>
+        <View style={styles.rowIcon}>
+          <Ionicons name={icon} size={17} color={colors.info} />
+        </View>
+        <Text style={styles.rowText}>{label}</Text>
+        <View style={styles.rowRight}>
+          {right}
+          <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
+        </View>
+      </Pressable>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={{ padding: spacing.lg }}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
         <Text style={styles.title}>Settings</Text>
 
-        <Card style={{ marginTop: spacing.lg }}>
-          <View style={styles.row}>
-            <View style={styles.iconWrap}>
-              <Ionicons name="business-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <SectionLabel>Account</SectionLabel>
-              <Text style={styles.text}>
-                {businessAccount ? `${businessAccount.name} · ${businessAccount.email}` : "You're using RockServ as a business."}
-              </Text>
-            </View>
-          </View>
-        </Card>
-
-        <Card style={{ marginTop: spacing.md }}>
-          <View style={styles.row}>
-            <View style={styles.iconWrap}>
-              <Ionicons name="location-outline" size={18} color={colors.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <SectionLabel>Location</SectionLabel>
-              <Text style={styles.text}>Gibraltar 🇬🇮 — the only region currently supported.</Text>
-            </View>
-          </View>
-        </Card>
-
-        <Card style={{ marginTop: spacing.md }}>
-          <Pressable style={styles.legalRow} onPress={() => navigation.navigate('Team')}>
-            <Text style={styles.legalText}>Your team</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
-          </Pressable>
-          <View style={styles.legalDivider} />
-          <Pressable style={styles.legalRow} onPress={() => navigation.navigate('Verification')}>
-            <Text style={styles.legalText}>Verification</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
-          </Pressable>
-          <View style={styles.legalDivider} />
-          <Pressable style={styles.legalRow} onPress={() => navigation.navigate('Payments')}>
-            <Text style={styles.legalText}>Payments</Text>
-            <View style={styles.rowRight}>
-              {!paymentAccount.chargesEnabled && <Text style={styles.rowBadge}>Set up</Text>}
-              <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
-            </View>
-          </Pressable>
-        </Card>
-
-        <Card style={{ marginTop: spacing.md }}>
-          <Pressable style={styles.legalRow} onPress={() => setShowTerms(true)}>
-            <Text style={styles.legalText}>Terms of Service</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
-          </Pressable>
-          <View style={styles.legalDivider} />
-          <Pressable style={styles.legalRow} onPress={() => setShowPrivacy(true)}>
-            <Text style={styles.legalText}>Privacy Policy</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
-          </Pressable>
-        </Card>
-
-        <View style={styles.accountActions}>
+        <View style={styles.accountCard}>
+          <BusinessTile name={businessAccount?.name ?? 'RockServ'} color={colors.primary} size={52} />
           <View style={{ flex: 1 }}>
-            <Button title="Switch to customer mode" onPress={handleSwitchToCustomer} variant="outline" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button title="Log out" onPress={handleLogOut} variant="secondary" />
+            <Text style={styles.accountName} numberOfLines={1}>{businessAccount?.name ?? 'Your business'}</Text>
+            {businessAccount?.email ? <Text style={styles.accountEmail} numberOfLines={1}>{businessAccount.email}</Text> : null}
+            <View style={styles.locationRow}>
+              <Ionicons name="location-outline" size={12} color={colors.textMuted} />
+              <Text style={styles.accountEmail}>Gibraltar</Text>
+            </View>
           </View>
         </View>
-        <View style={{ marginTop: spacing.sm }}>
-          <Button title="Back to start" onPress={() => setMode(null)} variant="secondary" />
+
+        <Text style={styles.groupLabel}>Business</Text>
+        <View style={styles.group}>
+          <Row first icon="people-outline" label="Your team" onPress={() => navigation.navigate('Team')} />
+          <Row icon="shield-checkmark-outline" label="Verification" onPress={() => navigation.navigate('Verification')} />
+          <Row
+            icon="card-outline"
+            label="Payments"
+            onPress={() => navigation.navigate('Payments')}
+            right={
+              paymentAccount.chargesEnabled ? (
+                <Text style={[styles.rowBadge, styles.rowBadgeGood]}>Connected</Text>
+              ) : (
+                <Text style={styles.rowBadge}>Set up</Text>
+              )
+            }
+          />
         </View>
+
+        <Text style={styles.groupLabel}>Legal</Text>
+        <View style={styles.group}>
+          <Row first icon="document-text-outline" label="Terms of Service" onPress={() => setShowTerms(true)} />
+          <Row icon="lock-closed-outline" label="Privacy Policy" onPress={() => setShowPrivacy(true)} />
+        </View>
+
+        <View style={[styles.group, { marginTop: spacing.lg }]}>
+          <Row first icon="swap-horizontal-outline" label="Switch to customer mode" onPress={handleSwitchToCustomer} />
+          <Row icon="home-outline" label="Back to start" onPress={() => setMode(null)} />
+          <Pressable style={({ pressed }) => [styles.row, styles.rowDivider, pressed && { opacity: 0.7 }]} onPress={handleLogOut}>
+            <View style={[styles.rowIcon, { backgroundColor: colors.dangerBg }]}>
+              <Ionicons name="log-out-outline" size={17} color={colors.danger} />
+            </View>
+            <Text style={[styles.rowText, { color: colors.danger }]}>Log out</Text>
+          </Pressable>
+        </View>
+
+        <Text style={styles.version}>RockServ · version {Constants.expoConfig?.version ?? ''}</Text>
         <DeleteAccountRow />
-      </View>
+      </ScrollView>
 
       <LegalTextModal
         visible={showTerms}
@@ -127,21 +123,42 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
-  title: { fontSize: 25, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
-  row: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceAlt,
+  title: { fontSize: 25, fontWeight: '800', color: colors.primary, letterSpacing: -0.2 },
+  accountCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    ...shadow.card,
+  },
+  accountName: { fontSize: 17, fontWeight: '800', color: colors.primary },
+  accountEmail: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  groupLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
+    marginLeft: 4,
+  },
+  group: { backgroundColor: colors.surface, borderRadius: radius.lg, paddingHorizontal: spacing.md, ...shadow.card },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  rowIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: colors.infoBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  text: { fontSize: 14, color: colors.text, marginTop: 6, lineHeight: 20 },
-  accountActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
-  legalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 },
-  legalText: { fontSize: 14, fontWeight: '600', color: colors.text },
-  legalDivider: { height: 1, backgroundColor: colors.border, marginVertical: 4 },
+  rowText: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.text },
   rowRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   rowBadge: {
     fontSize: 11,
@@ -153,4 +170,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     overflow: 'hidden',
   },
+  rowBadgeGood: { color: colors.success, backgroundColor: colors.successBg },
+  version: { fontSize: 12, color: colors.textFaint, textAlign: 'center', marginTop: spacing.lg },
 });

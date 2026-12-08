@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dimensions, FlatList, Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BusinessTile } from '../../components/BusinessCard';
 import { Button, Card, RatingBadge, SectionLabel } from '../../components/ui';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
@@ -37,137 +38,148 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
 
   if (!company) return null;
 
+  const prices = company.services.map((s) => s.priceFrom).filter((p): p is number => p != null);
+  const lowestPrice = prices.length > 0 ? Math.min(...prices) : null;
+
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
-    >
+    <View style={styles.container}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
       {company.coverPhotoUrl ? (
-        <Image source={{ uri: company.coverPhotoUrl }} style={styles.banner} resizeMode="cover" />
+        <Image source={{ uri: company.coverPhotoUrl }} style={styles.cover} resizeMode="cover" />
       ) : (
-        <View style={[styles.banner, styles.bannerFallback, { backgroundColor: company.color }]}>
-          <View style={styles.bannerAvatar}>
-            <Text style={styles.bannerInitial}>{company.name.charAt(0)}</Text>
+        <View style={[styles.cover, { backgroundColor: company.color }]} />
+      )}
+
+      <View style={styles.body}>
+        <View style={styles.headCard}>
+          <View style={styles.headRow}>
+            <BusinessTile name={company.name} color={company.color} size={52} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name}>{company.name}</Text>
+              {company.tagline ? <Text style={styles.tagline}>{company.tagline}</Text> : null}
+            </View>
           </View>
-        </View>
-      )}
-
-      <View style={styles.badgeRow}>
-        <View style={styles.availabilityRow}>
-          <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
-          <Text style={styles.availabilityText}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
-        </View>
-      </View>
-
-      <Text style={styles.name}>{company.name}</Text>
-      <Text style={styles.tagline}>{company.tagline}</Text>
-
-      <View style={styles.metaRow}>
-        <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
-        <Text style={styles.dot}>·</Text>
-        <Text style={styles.meta}>{company.priceRange}</Text>
-        {/* Skip "New to RockServ" when the rating badge already says "New". */}
-        {(company.yearsActive > 0 || company.reviewCount > 0) && (
-          <>
-            <Text style={styles.dot}>·</Text>
-            <Text style={styles.meta}>{company.yearsActive > 0 ? `${company.yearsActive} years in Gibraltar` : 'New to RockServ'}</Text>
-          </>
-        )}
-      </View>
-
-      {company.medianReplyMinutes != null && (
-        <View style={styles.replyRow}>
-          <Ionicons name="flash-outline" size={14} color={colors.success} />
-          <Text style={styles.replyText}>
-            {describeReplySpeed(company.medianReplyMinutes)}
-            {company.replySampleCount ? ` · across ${company.replySampleCount} jobs` : ''}
-          </Text>
-        </View>
-      )}
-
-      <Card style={{ marginTop: spacing.lg }}>
-        <SectionLabel>About</SectionLabel>
-        <Text style={styles.description}>{company.description}</Text>
-      </Card>
-
-      <Card style={{ marginTop: spacing.md }}>
-        <SectionLabel>Pricing</SectionLabel>
-        {company.services.length === 0 ? (
-          <Text style={styles.description}>No services listed yet.</Text>
-        ) : (
-          company.services.map((s, i) => (
-            <View key={`${s.name}-${i}`} style={styles.serviceRow}>
-              <Text style={styles.listItem}>{s.name}</Text>
-              <Text style={styles.servicePrice}>{s.priceFrom != null ? `from £${s.priceFrom}` : 'Price on request'}</Text>
+          <View style={styles.metaRow}>
+            <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
+            <Text style={styles.meta}>{company.priceRange}</Text>
+            <View style={styles.availabilityRow}>
+              <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
+              <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
             </View>
-          ))
-        )}
-      </Card>
+            {company.yearsActive > 0 && <Text style={styles.meta}>{company.yearsActive} yrs in Gibraltar</Text>}
+          </View>
+          {company.medianReplyMinutes != null && (
+            <View style={styles.replyRow}>
+              <Ionicons name="flash-outline" size={14} color={colors.success} />
+              <Text style={styles.replyText}>
+                {describeReplySpeed(company.medianReplyMinutes)}
+                {company.replySampleCount ? ` · across ${company.replySampleCount} jobs` : ''}
+              </Text>
+            </View>
+          )}
+        </View>
 
-      {/* Empty Gallery and Reviews boxes are hidden rather than shown as
-          "No photos yet" / "No reviews yet": they made new listings look empty. */}
-      {gallery.length > 0 && (
-        <Card style={{ marginTop: spacing.md }}>
-          <SectionLabel>Gallery</SectionLabel>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.galleryRow}>
-            {gallery.map((image, index) => (
-              <Pressable key={image.id} onPress={() => setViewerIndex(index)}>
-                <Image source={{ uri: image.url }} style={styles.galleryImage} resizeMode="cover" />
-              </Pressable>
-            ))}
-          </ScrollView>
-        </Card>
-      )}
+        {company.description ? (
+          <Card style={styles.section}>
+            <SectionLabel>About</SectionLabel>
+            <Text style={styles.description}>{company.description}</Text>
+          </Card>
+        ) : null}
 
-      {companyReviews.length > 0 && (
-        <Card style={{ marginTop: spacing.md }}>
-          <SectionLabel>Reviews</SectionLabel>
-          {companyReviews.map((review) => (
-            <View key={review.id} style={styles.reviewRow}>
-              <View style={styles.reviewHeader}>
-                <StarRating rating={review.rating} size={14} />
-                <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
+        <Card style={styles.section}>
+          <SectionLabel>Services & prices</SectionLabel>
+          {company.services.length === 0 ? (
+            <Text style={styles.description}>Ask for a quote and they'll price the job for you.</Text>
+          ) : (
+            company.services.map((s, i) => (
+              <View key={`${s.name}-${i}`} style={[styles.serviceRow, i > 0 && styles.serviceDivider]}>
+                <Text style={styles.listItem}>{s.name}</Text>
+                <Text style={styles.servicePrice}>
+                  {s.priceFrom != null ? (
+                    <>
+                      <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
+                    </>
+                  ) : (
+                    'On request'
+                  )}
+                </Text>
               </View>
-              {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
-            </View>
-          ))}
+            ))
+          )}
         </Card>
-      )}
 
-      <View style={{ height: spacing.lg }} />
+        {/* Empty Gallery and Reviews boxes are hidden rather than shown as
+            "No photos yet" / "No reviews yet": they made new listings look empty. */}
+        {gallery.length > 0 && (
+          <Card style={styles.section}>
+            <SectionLabel>Their work</SectionLabel>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.galleryRow}>
+              {gallery.map((image, index) => (
+                <Pressable key={image.id} onPress={() => setViewerIndex(index)}>
+                  <Image source={{ uri: image.url }} style={styles.galleryImage} resizeMode="cover" />
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Card>
+        )}
 
-      {/* Unavailable businesses can still be asked for a quote; the note just
-          sets expectations on reply time. */}
-      {!company.availableNow && (
-        <View style={styles.unavailableNote}>
-          <Ionicons name="time-outline" size={15} color={colors.textMuted} />
-          <Text style={styles.unavailableNoteText}>
-            {company.name} isn't available right now. You can still request a quote, but replies may be slower.
-          </Text>
-        </View>
-      )}
+        {companyReviews.length > 0 && (
+          <Card style={styles.section}>
+            <SectionLabel>Reviews</SectionLabel>
+            {companyReviews.map((review) => (
+              <View key={review.id} style={styles.reviewRow}>
+                <View style={styles.reviewHeader}>
+                  <StarRating rating={review.rating} size={14} />
+                  <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
+                </View>
+                {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
+              </View>
+            ))}
+          </Card>
+        )}
+
+        {/* Unavailable businesses can still be asked for a quote; the note just
+            sets expectations on reply time. */}
+        {!company.availableNow && (
+          <View style={styles.unavailableNote}>
+            <Ionicons name="time-outline" size={15} color={colors.textMuted} />
+            <Text style={styles.unavailableNoteText}>
+              {company.name} isn't available right now. You can still request a quote, but replies may be slower.
+            </Text>
+          </View>
+        )}
+      </View>
+    </ScrollView>
 
       {/* Booking a slot outright is opt-in per business — most price the job
           first. Where it is off, asking for a quote is the only route. */}
-      {company.liveBookingEnabled && (
-        <View style={{ marginBottom: spacing.sm }}>
+      <View style={styles.bottomBar}>
+        {lowestPrice != null && (
+          <View>
+            <Text style={styles.fromLabel}>Prices from</Text>
+            <Text style={styles.fromPrice}>£{lowestPrice}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, gap: spacing.sm }}>
+          {company.liveBookingEnabled && (
+            <Button
+              title="Book a time"
+              variant="accent"
+              onPress={() => navigation.navigate('InstantBook', { companyId: company.id })}
+            />
+          )}
           <Button
-            title="Book a time"
-            variant="accent"
-            onPress={() => navigation.navigate('InstantBook', { companyId: company.id })}
+            title="Request a quote"
+            variant={company.liveBookingEnabled ? 'outline' : 'accent'}
+            onPress={() =>
+              navigation.navigate('RequestQuote', {
+                companyId: company.id,
+                prefillFromRequestId: route.params.prefillFromRequestId,
+              })
+            }
           />
         </View>
-      )}
-      <Button
-        title="Request a quote"
-        variant={company.liveBookingEnabled ? 'outline' : 'accent'}
-        onPress={() =>
-          navigation.navigate('RequestQuote', {
-            companyId: company.id,
-            prefillFromRequestId: route.params.prefillFromRequestId,
-          })
-        }
-      />
+      </View>
 
       <Modal visible={viewerIndex !== null} animationType="fade" onRequestClose={() => setViewerIndex(null)}>
         <SafeAreaView style={styles.viewerContainer}>
@@ -192,12 +204,37 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
           )}
         </SafeAreaView>
       </Modal>
-    </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
+  cover: { width: '100%', height: 200, backgroundColor: colors.surfaceAlt },
+  body: { paddingHorizontal: spacing.md, marginTop: -36, gap: spacing.md },
+  headCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: 10, ...shadow.raised },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  name: { fontSize: 20, fontWeight: '800', color: colors.primary },
+  tagline: { fontSize: 13.5, color: colors.textMuted, marginTop: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
+  meta: { fontSize: 12.5, color: colors.textMuted, fontWeight: '600' },
+  availabilityRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  availabilityDot: { width: 7, height: 7, borderRadius: 4 },
+  replyRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  replyText: { fontSize: 12.5, color: colors.success, fontWeight: '700' },
+  section: {},
+  description: { fontSize: 14, color: colors.text, marginTop: spacing.sm, lineHeight: 21 },
+  serviceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11 },
+  serviceDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  listItem: { fontSize: 14.5, color: colors.text, flex: 1, marginRight: spacing.sm },
+  servicePrice: { fontSize: 14.5, fontWeight: '700', color: colors.primary },
+  servicePriceFrom: { fontSize: 12, fontWeight: '400', color: colors.textMuted },
+  galleryRow: { gap: spacing.sm, marginTop: spacing.sm },
+  galleryImage: { width: 130, height: 130, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
+  reviewRow: { paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.sm },
+  reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  reviewDate: { fontSize: 11.5, color: colors.textMuted },
+  reviewComment: { fontSize: 13.5, color: colors.text, marginTop: 6, lineHeight: 19 },
   unavailableNote: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -205,48 +242,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: spacing.md,
-    marginBottom: spacing.md,
   },
   unavailableNoteText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.textMuted },
-  banner: {
-    height: 140,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceAlt,
-    ...shadow.raised,
-  },
-  bannerFallback: { alignItems: 'center', justifyContent: 'center' },
-  bannerAvatar: {
-    width: 68,
-    height: 68,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
+    gap: spacing.md,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingTop: 12,
+    paddingBottom: 28,
   },
-  bannerInitial: { color: '#fff', fontSize: 30, fontWeight: '800' },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.md, gap: 10 },
-  availabilityRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  availabilityDot: { width: 7, height: 7, borderRadius: 4 },
-  availabilityText: { fontSize: 12, color: colors.textMuted, fontWeight: '600' },
-  name: { fontSize: 23, fontWeight: '800', color: colors.text, marginTop: spacing.sm, letterSpacing: 0.1 },
-  tagline: { fontSize: 14, color: colors.textMuted, marginTop: 4 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.sm, gap: 6 },
-  dot: { color: colors.textFaint },
-  meta: { fontSize: 13, color: colors.textMuted, fontWeight: '600' },
-  replyRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
-  replyText: { fontSize: 12.5, color: colors.success, fontWeight: '700' },
-  description: { fontSize: 14, color: colors.text, marginTop: spacing.sm, lineHeight: 20 },
-  serviceRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: spacing.sm },
-  listItem: { fontSize: 14, color: colors.text, lineHeight: 20, flex: 1, marginRight: spacing.sm },
-  servicePrice: { fontSize: 13.5, fontWeight: '700', color: colors.primary },
-  galleryRow: { gap: spacing.sm, marginTop: spacing.xs },
-  galleryImage: { width: 120, height: 120, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
-  reviewRow: { paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.sm },
-  reviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  reviewDate: { fontSize: 11.5, color: colors.textMuted },
-  reviewComment: { fontSize: 13.5, color: colors.text, marginTop: 6, lineHeight: 19 },
+  fromLabel: { fontSize: 11, color: colors.textMuted },
+  fromPrice: { fontSize: 18, fontWeight: '800', color: colors.primary },
   viewerContainer: { flex: 1, backgroundColor: '#000' },
   viewerClose: {
     position: 'absolute',
