@@ -17,11 +17,13 @@ import {
 import { Button, Card, Chip, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { CompanyProfile, GalleryImage } from '../../types';
-import { CompanyStackParamList } from '../../navigation/types';
+import { ListingEditorParams } from '../../navigation/types';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 
-type Props = NativeStackScreenProps<CompanyStackParamList, 'ListingEditor'>;
+// The same editor runs in the business app and in the admin panel, so it only
+// assumes a stack that has a ListingEditor route.
+type Props = NativeStackScreenProps<{ ListingEditor: ListingEditorParams | undefined }, 'ListingEditor'>;
 
 const WEEKDAYS = [
   { iso: 1, label: 'Mon' },
@@ -89,8 +91,14 @@ async function pickImage() {
 
 export default function ListingEditorScreen({ route, navigation }: Props) {
   const listingId = route.params?.listingId;
+  // Set when an admin is building or editing a business's listing.
+  const adminBusinessId = route.params?.businessId;
+  const isAdminEdit = !!adminBusinessId;
   const {
     myListings,
+    adminListings,
+    adminBusinesses,
+    adminCreateListing,
     createListing,
     updateListing,
     deleteListing,
@@ -103,10 +111,13 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     addGalleryImage,
     removeGalleryImage,
   } = useApp();
-  const existing = listingId ? myListings.find((l) => l.id === listingId) : undefined;
-  const [profile, setProfile] = useState<Omit<CompanyProfile, 'id'>>(
-    existing ?? blankProfile(businessAccount?.phone ?? '')
-  );
+  const existing = listingId
+    ? (isAdminEdit ? adminListings : myListings).find((l) => l.id === listingId)
+    : undefined;
+  const defaultPhone = isAdminEdit
+    ? adminBusinesses.find((b) => b.id === adminBusinessId)?.contactPhone ?? ''
+    : businessAccount?.phone ?? '';
+  const [profile, setProfile] = useState<Omit<CompanyProfile, 'id'>>(existing ?? blankProfile(defaultPhone));
   const [newServiceName, setNewServiceName] = useState('');
   const [newServicePrice, setNewServicePrice] = useState('');
   const [saving, setSaving] = useState(false);
@@ -201,16 +212,23 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
         notify('Could not save', error);
         return;
       }
-      notify('Saved', 'Your listing has been updated.');
+      notify('Saved', isAdminEdit ? 'The listing has been updated.' : 'Your listing has been updated.');
     } else {
-      const { error, id } = await createListing(profile);
+      const { error, id } = isAdminEdit
+        ? await adminCreateListing(adminBusinessId!, profile)
+        : await createListing(profile);
       setSaving(false);
       if (error || !id) {
         notify('Could not create listing', error ?? 'Something went wrong.');
         return;
       }
-      notify('Listing created', 'You can now add a cover photo and portfolio gallery.');
-      navigation.replace('ListingEditor', { listingId: id });
+      notify(
+        isAdminEdit ? 'Listing created' : 'Sent for approval',
+        isAdminEdit
+          ? 'It is live for this business. Add a cover photo and gallery next.'
+          : 'RockServ will check your new listing before customers can see it. You can add a cover photo and gallery in the meantime.'
+      );
+      navigation.replace('ListingEditor', { listingId: id, businessId: adminBusinessId });
     }
   }
 
@@ -247,6 +265,22 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
       >
         <Text style={styles.title}>{listingId ? 'Edit listing' : 'New listing'}</Text>
         <Text style={styles.subtitle}>This is what customers see when they view this listing.</Text>
+
+        {existing?.listingStatus === 'pending' && (
+          <View style={[styles.statusBanner, { backgroundColor: colors.pendingBg }]}>
+            <Text style={[styles.statusBannerText, { color: colors.pending }]}>
+              Waiting for RockServ to approve it. Customers can't see it yet.
+            </Text>
+          </View>
+        )}
+        {existing?.listingStatus === 'rejected' && (
+          <View style={[styles.statusBanner, { backgroundColor: colors.dangerBg }]}>
+            <Text style={[styles.statusBannerText, { color: colors.danger }]}>
+              Not approved{existing.listingRejectionReason ? `: ${existing.listingRejectionReason}` : '.'}
+              {isAdminEdit ? '' : ' Make the changes and save to send it back for approval.'}
+            </Text>
+          </View>
+        )}
 
         {listingId ? (
           <>
@@ -316,52 +350,55 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
           ))}
         </View>
 
-        <View style={styles.suggestBox}>
-          <Text style={styles.suggestHeading}>Can’t find your trade?</Text>
-          <Text style={styles.suggestBody}>
-            Suggest it and we’ll review it. Once approved it appears under “Other” for customers to browse.
-          </Text>
-          <View style={styles.suggestRow}>
-            <TextInput
-              style={styles.suggestInput}
-              value={proposedName}
-              onChangeText={setProposedName}
-              placeholder="e.g. Pool maintenance"
-              placeholderTextColor={colors.textFaint}
-              selectionColor={colors.primary}
-            />
-            <Button title="Suggest" onPress={handleProposeCategory} loading={proposing} />
-          </View>
-          {myProposedCategories.length > 0 && (
-            <View style={styles.proposalList}>
-              {myProposedCategories.map((p) => (
-                <View key={p.id} style={styles.proposalRow}>
-                  <Ionicons
-                    name={
-                      p.status === 'approved'
-                        ? 'checkmark-circle'
-                        : p.status === 'rejected'
-                        ? 'close-circle'
-                        : 'time-outline'
-                    }
-                    size={15}
-                    color={
-                      p.status === 'approved'
-                        ? colors.success
-                        : p.status === 'rejected'
-                        ? colors.textFaint
-                        : colors.pending
-                    }
-                  />
-                  <Text style={styles.proposalName}>{p.name}</Text>
-                  <Text style={styles.proposalStatus}>
-                    {p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Not approved' : 'Awaiting review'}
-                  </Text>
-                </View>
-              ))}
+        {/* Suggesting a new trade is for businesses; admins manage categories in their own tab. */}
+        {!isAdminEdit && (
+          <View style={styles.suggestBox}>
+            <Text style={styles.suggestHeading}>Can’t find your trade?</Text>
+            <Text style={styles.suggestBody}>
+              Suggest it and we’ll review it. Once approved it appears under “Other” for customers to browse.
+            </Text>
+            <View style={styles.suggestRow}>
+              <TextInput
+                style={styles.suggestInput}
+                value={proposedName}
+                onChangeText={setProposedName}
+                placeholder="e.g. Pool maintenance"
+                placeholderTextColor={colors.textFaint}
+                selectionColor={colors.primary}
+              />
+              <Button title="Suggest" onPress={handleProposeCategory} loading={proposing} />
             </View>
-          )}
-        </View>
+            {myProposedCategories.length > 0 && (
+              <View style={styles.proposalList}>
+                {myProposedCategories.map((p) => (
+                  <View key={p.id} style={styles.proposalRow}>
+                    <Ionicons
+                      name={
+                        p.status === 'approved'
+                          ? 'checkmark-circle'
+                          : p.status === 'rejected'
+                          ? 'close-circle'
+                          : 'time-outline'
+                      }
+                      size={15}
+                      color={
+                        p.status === 'approved'
+                          ? colors.success
+                          : p.status === 'rejected'
+                          ? colors.textFaint
+                          : colors.pending
+                      }
+                    />
+                    <Text style={styles.proposalName}>{p.name}</Text>
+                    <Text style={styles.proposalStatus}>
+                      {p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Not approved' : 'Awaiting review'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        )}
 
         <SectionLabel>Price range</SectionLabel>
         <View style={styles.chipWrap}>
@@ -548,6 +585,8 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  statusBanner: { borderRadius: radius.md, padding: spacing.md, marginBottom: spacing.md },
+  statusBannerText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
   subtitle: { fontSize: 13, color: colors.textMuted, marginTop: 4, marginBottom: spacing.md },
@@ -677,3 +716,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
 });
+

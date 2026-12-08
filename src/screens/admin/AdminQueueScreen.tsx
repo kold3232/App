@@ -16,7 +16,13 @@ export default function AdminQueueScreen() {
     employeeAccessRequests,
     refreshEmployeeAccessRequests,
     reviewEmployeeAccessRequest,
+    adminListings,
+    refreshAdminListings,
+    approveListing,
+    rejectListing,
   } = useApp();
+  const [rejectingListingId, setRejectingListingId] = useState<string | null>(null);
+  const [listingReason, setListingReason] = useState('');
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [seatsById, setSeatsById] = useState<Record<string, string>>({});
@@ -25,11 +31,35 @@ export default function AdminQueueScreen() {
   useFocusEffect(
     useCallback(() => {
       refreshEmployeeAccessRequests();
-    }, [refreshEmployeeAccessRequests])
+      refreshAdminListings();
+    }, [refreshEmployeeAccessRequests, refreshAdminListings])
   );
 
   const pending = adminBusinesses.filter((b) => b.applicationStatus === 'pending');
   const pendingSeatRequests = employeeAccessRequests.filter((r) => r.status === 'pending');
+  // New listings from businesses that are already approved. A business still
+  // in the application queue has its listings approved along with it.
+  const approvedBusinessIds = new Set(
+    adminBusinesses.filter((b) => b.applicationStatus === 'approved').map((b) => b.id)
+  );
+  const pendingListings = adminListings.filter(
+    (l) => l.listingStatus === 'pending' && approvedBusinessIds.has(l.businessId)
+  );
+
+  async function handleListingDecision(id: string, name: string, approve: boolean) {
+    if (!approve && !listingReason.trim()) {
+      notify('Add a reason', 'Tell the business what needs changing so they can fix it.');
+      return;
+    }
+    const { error } = approve ? await approveListing(id) : await rejectListing(id, listingReason.trim());
+    if (error) {
+      notify('Could not save', error);
+      return;
+    }
+    setRejectingListingId(null);
+    setListingReason('');
+    notify(approve ? 'Approved' : 'Not approved', approve ? `${name || 'The listing'} is now live.` : 'The business will see your reason.');
+  }
 
   async function handleSeatDecision(id: string, approve: boolean) {
     const seats = parseInt(seatsById[id] ?? '', 10);
@@ -77,7 +107,71 @@ export default function AdminQueueScreen() {
               {pendingSeatRequests.length > 0
                 ? ` · ${pendingSeatRequests.length} employee access request${pendingSeatRequests.length === 1 ? '' : 's'}`
                 : ''}
+              {pendingListings.length > 0
+                ? ` · ${pendingListings.length} new listing${pendingListings.length === 1 ? '' : 's'}`
+                : ''}
             </Text>
+
+            {pendingListings.length > 0 && (
+              <View style={styles.seatSection}>
+                <SectionLabel>New listings waiting for approval</SectionLabel>
+                {pendingListings.map((listing) => {
+                  const owner = adminBusinesses.find((b) => b.id === listing.businessId);
+                  const isRejectingListing = rejectingListingId === listing.id;
+                  return (
+                    <Card key={listing.id} style={{ marginTop: spacing.sm }}>
+                      <Text style={styles.businessName}>{listing.name || 'Untitled listing'}</Text>
+                      <Text style={styles.contact}>by {owner?.businessName ?? 'Unknown business'}</Text>
+                      <Text style={styles.meta}>{categoryNames(listing.categoryIds) || 'No categories'}</Text>
+                      {listing.tagline ? <Text style={styles.seatRequestNote}>“{listing.tagline}”</Text> : null}
+                      <Text style={styles.submitted}>
+                        {listing.services.length} service{listing.services.length === 1 ? '' : 's'} · submitted{' '}
+                        {new Date(listing.createdAt).toLocaleDateString()}
+                      </Text>
+                      {isRejectingListing && (
+                        <TextInput
+                          style={[styles.input, { marginTop: spacing.sm }]}
+                          value={listingReason}
+                          onChangeText={setListingReason}
+                          placeholder="What needs changing?"
+                          placeholderTextColor={colors.textFaint}
+                          selectionColor={colors.primary}
+                        />
+                      )}
+                      <View style={styles.actions}>
+                        {isRejectingListing ? (
+                          <>
+                            <View style={{ flex: 1 }}>
+                              <Button title="Cancel" variant="outline" onPress={() => setRejectingListingId(null)} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Button
+                                title="Send"
+                                variant="danger"
+                                onPress={() => handleListingDecision(listing.id, listing.name, false)}
+                              />
+                            </View>
+                          </>
+                        ) : (
+                          <>
+                            <View style={{ flex: 1 }}>
+                              <Button
+                                title="Approve"
+                                variant="accent"
+                                onPress={() => handleListingDecision(listing.id, listing.name, true)}
+                              />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Button title="Reject" variant="danger" onPress={() => setRejectingListingId(listing.id)} />
+                            </View>
+                          </>
+                        )}
+                      </View>
+                    </Card>
+                  );
+                })}
+              </View>
+            )}
 
             {pendingSeatRequests.length > 0 && (
               <View style={styles.seatSection}>
@@ -221,3 +315,4 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
 });
+

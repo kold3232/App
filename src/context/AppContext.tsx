@@ -13,6 +13,7 @@ import { notify as notifyAlert } from '../utils/alert';
 import { colorFromId } from '../utils/color';
 import {
   AdminBusiness,
+  AdminListing,
   AdminBusinessStatus,
   ApplicationStatus,
   BusinessAccount,
@@ -39,6 +40,7 @@ import {
   RequestContact,
   Review,
   ServiceRequest,
+  ListingStatus,
   UserMode,
   VerificationStatus,
 } from '../types';
@@ -208,6 +210,13 @@ type AppContextValue = {
   moveListingInCategory: (listingId: string, categoryId: string, direction: 'up' | 'down' | 'top') => Promise<void>;
   adminBusinesses: AdminBusiness[];
   refreshAdminBusinesses: () => Promise<void>;
+  // Every listing in every status, for the admin panel.
+  adminListings: AdminListing[];
+  refreshAdminListings: () => Promise<void>;
+  approveListing: (id: string) => Promise<{ error?: string }>;
+  rejectListing: (id: string, reason: string) => Promise<{ error?: string }>;
+  // An admin building a listing for a business. It goes live straight away.
+  adminCreateListing: (businessId: string, profile: Omit<CompanyProfile, 'id'>) => Promise<{ error?: string; id?: string }>;
   approveAdminApplication: (id: string) => Promise<void>;
   rejectAdminApplication: (id: string, reason: string) => Promise<void>;
   suspendBusiness: (id: string) => Promise<void>;
@@ -328,6 +337,11 @@ async function edgeFunctionError(error: unknown, fallback: string): Promise<stri
   return fallback;
 }
 
+// Listing columns every listing read needs; status columns are added by the
+// reads that use them.
+const LISTING_COLUMNS =
+  'id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [paymentAccount, setPaymentAccount] = useState<PaymentAccountStatus>(NO_PAYMENT_ACCOUNT);
@@ -359,6 +373,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [baseCategories, setBaseCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [proposedCategories, setProposedCategories] = useState<ProposedCategory[]>([]);
   const [adminBusinesses, setAdminBusinesses] = useState<AdminBusiness[]>([]);
+  const [adminListings, setAdminListings] = useState<AdminListing[]>([]);
   const [rawBusinessListings, setRawBusinessListings] = useState<BusinessListingRow[]>([]);
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
@@ -535,7 +550,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     const { data, error } = await supabase
       .from('business_listings')
-      .select('id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url')
+      .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason`)
       .eq('business_id', userId)
       .order('created_at', { ascending: true });
     if (!error && data) {
@@ -556,9 +571,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           bookingEndMinute: l.booking_end_minute ?? 1020,
           bookingSlotMinutes: l.booking_slot_minutes ?? 60,
           coverPhotoUrl: l.cover_photo_url ?? undefined,
+          listingStatus: (l.listing_status ?? 'approved') as ListingStatus,
+          listingRejectionReason: l.listing_rejection_reason ?? '',
         }))
       );
     }
+  }, []);
+
+  const refreshAdminListings = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('business_listings')
+      .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
+      .order('created_at', { ascending: false });
+    if (error || !data) return;
+    setAdminListings(
+      data.map((l) => ({
+        id: l.id,
+        businessId: l.business_id,
+        name: l.name,
+        categoryIds: l.category_ids ?? [],
+        tagline: l.tagline ?? '',
+        description: l.description ?? '',
+        phone: l.phone ?? '',
+        priceRange: (l.price_range ?? '££') as CompanyProfile['priceRange'],
+        services: l.services ?? [],
+        availableNow: !!l.available_now,
+        liveBookingEnabled: !!l.live_booking_enabled,
+        bookingDays: l.booking_days ?? [1, 2, 3, 4, 5],
+        bookingStartMinute: l.booking_start_minute ?? 540,
+        bookingEndMinute: l.booking_end_minute ?? 1020,
+        bookingSlotMinutes: l.booking_slot_minutes ?? 60,
+        coverPhotoUrl: l.cover_photo_url ?? undefined,
+        listingStatus: (l.listing_status ?? 'approved') as ListingStatus,
+        listingRejectionReason: l.listing_rejection_reason ?? '',
+        createdAt: l.created_at,
+      }))
+    );
   }, []);
 
   const refreshBusinessListings = useCallback(async () => {
@@ -1455,6 +1503,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshMyListings, refreshBusinessListings]
   );
 
+  const adminCreateListing = useCallback(
+    async (businessId: string, profile: Omit<CompanyProfile, 'id'>) => {
+      const { data, error } = await supabase
+        .from('business_listings')
+        .insert({
+          business_id: businessId,
+          // Built by RockServ, so it needs no approval of its own.
+          listing_status: 'approved',
+          name: profile.name,
+          category_ids: profile.categoryIds,
+          tagline: profile.tagline,
+          description: profile.description,
+          phone: profile.phone,
+          price_range: profile.priceRange,
+          services: profile.services,
+          available_now: !!profile.availableNow,
+          live_booking_enabled: !!profile.liveBookingEnabled,
+          booking_days: profile.bookingDays ?? [1, 2, 3, 4, 5],
+          booking_start_minute: profile.bookingStartMinute ?? 540,
+          booking_end_minute: profile.bookingEndMinute ?? 1020,
+          booking_slot_minutes: profile.bookingSlotMinutes ?? 60,
+        })
+        .select('id')
+        .single();
+      if (error || !data) return { error: error?.message ?? 'Could not create listing.' };
+      await refreshAdminListings();
+      refreshBusinessListings();
+      return { id: data.id as string };
+    },
+    [refreshAdminListings, refreshBusinessListings]
+  );
+
+  const approveListing = useCallback(
+    async (id: string) => {
+      const { error } = await supabase
+        .from('business_listings')
+        .update({ listing_status: 'approved', listing_rejection_reason: '' })
+        .eq('id', id);
+      if (error) return { error: error.message };
+      await refreshAdminListings();
+      refreshBusinessListings();
+      return {};
+    },
+    [refreshAdminListings, refreshBusinessListings]
+  );
+
+  const rejectListing = useCallback(
+    async (id: string, reason: string) => {
+      const { error } = await supabase
+        .from('business_listings')
+        .update({ listing_status: 'rejected', listing_rejection_reason: reason })
+        .eq('id', id);
+      if (error) return { error: error.message };
+      await refreshAdminListings();
+      refreshBusinessListings();
+      return {};
+    },
+    [refreshAdminListings, refreshBusinessListings]
+  );
+
   const updateListing = useCallback(
     async (id: string, profile: Omit<CompanyProfile, 'id'>) => {
       const { error } = await supabase
@@ -1478,9 +1586,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (error) return { error: error.message };
       await refreshMyListings();
       refreshBusinessListings();
+      if (isAdminUser) refreshAdminListings();
       return {};
     },
-    [refreshMyListings, refreshBusinessListings]
+    [refreshMyListings, refreshBusinessListings, isAdminUser, refreshAdminListings]
   );
 
   const deleteListing = useCallback(
@@ -1489,9 +1598,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (error) return { error: error.message };
       await refreshMyListings();
       refreshBusinessListings();
+      if (isAdminUser) refreshAdminListings();
       return {};
     },
-    [refreshMyListings, refreshBusinessListings]
+    [refreshMyListings, refreshBusinessListings, isAdminUser, refreshAdminListings]
   );
 
   const uploadCoverPhoto = useCallback(
@@ -1508,9 +1618,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (updateError) return { error: updateError.message };
       await refreshMyListings();
       refreshBusinessListings();
+      if (isAdminUser) refreshAdminListings();
       return {};
     },
-    [refreshMyListings, refreshBusinessListings]
+    [refreshMyListings, refreshBusinessListings, isAdminUser, refreshAdminListings]
   );
 
   const fetchGalleryImages = useCallback(async (listingId: string): Promise<GalleryImage[]> => {
@@ -1897,7 +2008,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !isAdminAuthenticated) return;
     refreshAdminBusinesses();
-  }, [isAdminAuthenticated, refreshAdminBusinesses]);
+    refreshAdminListings();
+  }, [isAdminAuthenticated, refreshAdminBusinesses, refreshAdminListings]);
 
   const approveAdminApplication = useCallback(
     async (id: string) => {
@@ -1905,9 +2017,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .from('businesses')
         .update({ application_status: 'approved', business_status: 'active', is_approved: true })
         .eq('id', id);
+      // Approving the account approves whatever it set up while waiting, so a
+      // new business's first listing needs no second tap.
+      await supabase
+        .from('business_listings')
+        .update({ listing_status: 'approved', listing_rejection_reason: '' })
+        .eq('business_id', id)
+        .eq('listing_status', 'pending');
       refreshAdminBusinesses();
+      refreshAdminListings();
+      refreshBusinessListings();
     },
-    [refreshAdminBusinesses]
+    [refreshAdminBusinesses, refreshAdminListings, refreshBusinessListings]
   );
 
   const rejectAdminApplication = useCallback(
@@ -2467,6 +2588,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       moveListingInCategory,
       adminBusinesses,
       refreshAdminBusinesses,
+      adminListings,
+      refreshAdminListings,
+      approveListing,
+      rejectListing,
+      adminCreateListing,
       approveAdminApplication,
       rejectAdminApplication,
       suspendBusiness,
@@ -2585,6 +2711,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       moveListingInCategory,
       adminBusinesses,
       refreshAdminBusinesses,
+      adminListings,
+      refreshAdminListings,
+      approveListing,
+      rejectListing,
+      adminCreateListing,
       approveAdminApplication,
       rejectAdminApplication,
       suspendBusiness,
@@ -2636,3 +2767,4 @@ export function useApp() {
   if (!ctx) throw new Error('useApp must be used within AppProvider');
   return ctx;
 }
+

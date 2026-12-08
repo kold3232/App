@@ -1,7 +1,7 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Button, Card, SectionLabel } from '../../components/ui';
+import { Button, Card, ListingStatusPill, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { BusinessDocument } from '../../types';
 import { AdminBusinessesStackParamList } from '../../navigation/types';
@@ -10,9 +10,12 @@ import { notify } from '../../utils/alert';
 
 type Props = NativeStackScreenProps<AdminBusinessesStackParamList, 'BusinessDetail'>;
 
-export default function AdminBusinessDetailScreen({ route }: Props) {
+export default function AdminBusinessDetailScreen({ route, navigation }: Props) {
   const {
     adminBusinesses,
+    adminListings,
+    approveListing,
+    rejectListing,
     categories,
     suspendBusiness,
     reinstateBusiness,
@@ -27,6 +30,33 @@ export default function AdminBusinessDetailScreen({ route }: Props) {
   const [documents, setDocuments] = useState<BusinessDocument[]>([]);
   const [verifyNote, setVerifyNote] = useState('');
   const businessId = route.params.businessId;
+  const theirListings = adminListings.filter((l) => l.businessId === businessId);
+  const [rejectingListingId, setRejectingListingId] = useState<string | null>(null);
+  const [listingRejectReason, setListingRejectReason] = useState('');
+
+  async function handleApproveListing(id: string, name: string) {
+    const { error } = await approveListing(id);
+    if (error) {
+      notify('Could not approve', error);
+      return;
+    }
+    notify('Approved', `${name || 'The listing'} is now live.`);
+  }
+
+  async function handleRejectListing(id: string) {
+    if (!listingRejectReason.trim()) {
+      notify('Add a reason', 'Tell the business what needs changing so they can fix it.');
+      return;
+    }
+    const { error } = await rejectListing(id, listingRejectReason.trim());
+    if (error) {
+      notify('Could not save', error);
+      return;
+    }
+    setRejectingListingId(null);
+    setListingRejectReason('');
+    notify('Not approved', 'The business will see your reason on the listing.');
+  }
 
   const loadDocuments = useCallback(async () => {
     setDocuments(await documentsForBusiness(businessId));
@@ -90,6 +120,68 @@ export default function AdminBusinessDetailScreen({ route }: Props) {
     <ScrollView style={styles.container} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
       <Text style={styles.title}>{business.businessName}</Text>
       <Text style={styles.subtitle}>{categoryNames}</Text>
+
+      <Card style={{ marginTop: spacing.md }}>
+        <SectionLabel>Listings</SectionLabel>
+        {theirListings.length === 0 ? (
+          <Text style={styles.verifyEmpty}>No listings yet.</Text>
+        ) : (
+          theirListings.map((listing) => (
+            <View key={listing.id} style={styles.listingRow}>
+              <Pressable
+                onPress={() => navigation.navigate('ListingEditor', { listingId: listing.id, businessId })}
+                style={styles.listingHeader}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.listingName}>{listing.name || 'Untitled listing'}</Text>
+                  <ListingStatusPill status={listing.listingStatus} />
+                </View>
+                <Text style={styles.listingEdit}>Edit</Text>
+              </Pressable>
+              {listing.listingStatus === 'rejected' && listing.listingRejectionReason ? (
+                <Text style={styles.line}>Reason: {listing.listingRejectionReason}</Text>
+              ) : null}
+              {listing.listingStatus === 'pending' &&
+                (rejectingListingId === listing.id ? (
+                  <View>
+                    <TextInput
+                      style={styles.input}
+                      value={listingRejectReason}
+                      onChangeText={setListingRejectReason}
+                      placeholder="What needs changing?"
+                      placeholderTextColor={colors.textFaint}
+                      selectionColor={colors.primary}
+                    />
+                    <View style={styles.actions}>
+                      <View style={{ flex: 1 }}>
+                        <Button title="Cancel" variant="outline" onPress={() => setRejectingListingId(null)} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Button title="Send" variant="danger" onPress={() => handleRejectListing(listing.id)} />
+                      </View>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={styles.actions}>
+                    <View style={{ flex: 1 }}>
+                      <Button title="Approve" variant="accent" onPress={() => handleApproveListing(listing.id, listing.name)} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button title="Reject" variant="danger" onPress={() => setRejectingListingId(listing.id)} />
+                    </View>
+                  </View>
+                ))}
+            </View>
+          ))
+        )}
+        <View style={{ marginTop: spacing.md }}>
+          <Button
+            title="Create a listing for them"
+            variant="outline"
+            onPress={() => navigation.navigate('ListingEditor', { businessId })}
+          />
+        </View>
+      </Card>
 
       <Card style={{ marginTop: spacing.md }}>
         <SectionLabel>Verification</SectionLabel>
@@ -198,6 +290,10 @@ export default function AdminBusinessDetailScreen({ route }: Props) {
 }
 
 const styles = StyleSheet.create({
+  listingRow: { paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.surfaceAlt },
+  listingHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  listingName: { fontSize: 15, fontWeight: '700', color: colors.text, marginBottom: 4 },
+  listingEdit: { color: colors.info, fontWeight: '700', fontSize: 14 },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
   subtitle: { fontSize: 13, color: colors.primary, fontWeight: '600', marginTop: 4 },
@@ -228,3 +324,4 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
 });
+

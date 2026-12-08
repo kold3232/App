@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import React, { useCallback } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button, Card, EmptyState } from '../../components/ui';
+import { Button, Card, EmptyState, ListingStatusPill } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
@@ -59,6 +59,11 @@ export default function MyListingScreen() {
                         ? item.categoryIds.map((id) => categories.find((c) => c.id === id)?.name ?? id).join(', ')
                         : 'No categories selected'}
                     </Text>
+                    {item.listingStatus && item.listingStatus !== 'approved' && (
+                      <View style={{ marginTop: 6 }}>
+                        <ListingStatusPill status={item.listingStatus} />
+                      </View>
+                    )}
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />
                 </View>
@@ -68,7 +73,11 @@ export default function MyListingScreen() {
         )}
       />
       <View style={styles.addWrap}>
-        <Button title="Add new listing" onPress={() => navigation.navigate('ListingEditor', { listingId: undefined })} />
+        {/* Every new listing is checked by RockServ before customers see it. */}
+        <Button
+          title={myListings.length > 0 ? 'Apply for another listing' : 'Create your listing'}
+          onPress={() => navigation.navigate('ListingEditor', { listingId: undefined })}
+        />
       </View>
     </Screen>
   );

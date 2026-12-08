@@ -264,6 +264,20 @@ export type CompanyProfile = {
   bookingEndMinute?: number;
   bookingSlotMinutes?: number;
   coverPhotoUrl?: string;
+  // Every new listing waits for RockServ to approve it before customers can
+  // see it. Absent on listings read from screens that don't need it.
+  listingStatus?: ListingStatus;
+  listingRejectionReason?: string;
+};
+
+export type ListingStatus = 'pending' | 'approved' | 'rejected';
+
+// A listing as the admin panel sees it: any business's, in any status.
+export type AdminListing = CompanyProfile & {
+  id: string;
+  businessId: string;
+  listingStatus: ListingStatus;
+  createdAt: string;
 };
 
 export type UserMode = 'customer' | 'company' | 'admin' | 'employee';
@@ -353,3 +367,4 @@ export type AdminBusiness = {
   commissionPaid: number;
   flags: ComplaintFlag[];
 };
+

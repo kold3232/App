@@ -107,6 +107,21 @@ export function RatingBadge({ rating, reviewCount }: { rating: number; reviewCou
   );
 }
 
+// Where a listing is in RockServ's approval: shown to businesses on their own
+// listings and to admins everywhere listings are managed.
+export function ListingStatusPill({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
+  const map = {
+    pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Waiting for approval' },
+    approved: { bg: colors.successBg, fg: colors.success, label: 'Live' },
+    rejected: { bg: colors.dangerBg, fg: colors.danger, label: 'Not approved' },
+  }[status];
+  return (
+    <View style={[styles.statusBadge, { backgroundColor: map.bg, alignSelf: 'flex-start' }]}>
+      <Text style={[styles.statusBadgeText, { color: map.fg }]}>{map.label}</Text>
+    </View>
+  );
+}
+
 export function StatusBadge({ status }: { status: 'pending' | 'accepted' | 'declined' | 'completed' }) {
   const map = {
     pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Pending' },
@@ -324,3 +339,4 @@ const styles = StyleSheet.create({
   selectOptionText: { fontSize: 15, color: colors.text },
   selectOptionTextSelected: { fontWeight: '700', color: colors.primary },
 });
+
