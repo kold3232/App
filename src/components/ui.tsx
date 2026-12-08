@@ -90,6 +90,14 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
 }
 
 export function RatingBadge({ rating, reviewCount }: { rating: number; reviewCount: number }) {
+  // A business with no reviews yet shows "New" instead of a dead "0.0 (0)".
+  if (reviewCount === 0) {
+    return (
+      <View style={styles.newBadge}>
+        <Text style={styles.newBadgeText}>New</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.ratingRow}>
       <Text style={styles.ratingStar}>★</Text>
@@ -242,6 +250,8 @@ const styles = StyleSheet.create({
   ratingStar: { color: colors.accent, fontSize: 14, marginRight: 3 },
   ratingText: { fontWeight: '700', color: colors.text, fontSize: 13, marginRight: 3 },
   ratingCount: { color: colors.textMuted, fontSize: 12 },
+  newBadge: { backgroundColor: colors.infoBg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  newBadgeText: { color: colors.info, fontWeight: '700', fontSize: 12 },
   statusBadge: {
     paddingVertical: 5,
     paddingHorizontal: 11,

@@ -66,8 +66,13 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
         <Text style={styles.dot}>·</Text>
         <Text style={styles.meta}>{company.priceRange}</Text>
-        <Text style={styles.dot}>·</Text>
-        <Text style={styles.meta}>{company.yearsActive > 0 ? `${company.yearsActive} years in Gibraltar` : 'New to RockServ'}</Text>
+        {/* Skip "New to RockServ" when the rating badge already says "New". */}
+        {(company.yearsActive > 0 || company.reviewCount > 0) && (
+          <>
+            <Text style={styles.dot}>·</Text>
+            <Text style={styles.meta}>{company.yearsActive > 0 ? `${company.yearsActive} years in Gibraltar` : 'New to RockServ'}</Text>
+          </>
+        )}
       </View>
 
       {company.medianReplyMinutes != null && (

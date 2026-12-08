@@ -136,8 +136,13 @@ export default function CompanyListScreen({ route, navigation }: Props) {
                       <RatingBadge rating={item.rating} reviewCount={item.reviewCount} />
                       <Text style={styles.dot}>·</Text>
                       <Text style={styles.priceRange}>{item.priceRange}</Text>
-                      <Text style={styles.dot}>·</Text>
-                      <Text style={styles.years}>{item.yearsActive > 0 ? `${item.yearsActive} yrs` : 'New'}</Text>
+                      {/* Skip the second "New" when the rating badge already says it. */}
+                      {(item.yearsActive > 0 || item.reviewCount > 0) && (
+                        <>
+                          <Text style={styles.dot}>·</Text>
+                          <Text style={styles.years}>{item.yearsActive > 0 ? `${item.yearsActive} yrs` : 'New'}</Text>
+                        </>
+                      )}
                     </View>
                     {/* Only shown once there are enough replies behind it to
                         be a habit rather than a coincidence. */}
