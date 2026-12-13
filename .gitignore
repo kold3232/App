@@ -55,3 +55,6 @@ supabase/.temp/
 #   sed -n '/<a comment from the block>/,$p' supabase/schema.sql
 # Anchored to the repository root so nothing under supabase/ is caught.
 /stripe-*.sql
+
+# Built website (scripts/build-site.js)
+site-dist/

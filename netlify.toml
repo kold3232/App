@@ -1,0 +1,9 @@
+# Netlify builds the RockServ website from this repository.
+# Only pushes to the branch chosen in Netlify (Site configuration > Build &
+# deploy > Branches) go live. Other branches are ignored.
+[build]
+  command = "npm run build:site"
+  publish = "site-dist"
+
+[build.environment]
+  NODE_VERSION = "22"

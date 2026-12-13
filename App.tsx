@@ -1,4 +1,4 @@
-import { StripeProvider } from '@stripe/stripe-react-native';
+import { StripeProvider } from './src/lib/stripe';
 import Constants from 'expo-constants';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
@@ -35,6 +35,8 @@ export default function App() {
               all but invisible. The one dark screen (mode select) overrides
               this locally. */}
           <StatusBar style="dark" />
+          {/* The website lays itself out per screen size: phone layout on a
+              phone, sidebar and wide pages on a computer (see lib/layout). */}
           <RootNavigator />
         </AppProvider>
       </StripeProvider>

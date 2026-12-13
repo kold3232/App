@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useStripe } from '@stripe/stripe-react-native';
+import { useStripe } from '../lib/stripe';
 import { createURL } from 'expo-linking';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { DEFAULT_CATEGORIES } from '../data/categories';
 import { DEMO_MODE, buildDemoCompanies } from '../data/demoBusinesses';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { WEB_BASE_PATH } from '../lib/webBase';
 import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia } from '../lib/mediaUpload';
 import { googleMapsUrl } from '../utils/maps';
 import { registerForPushNotifications, sendPushForEvent, unregisterPushToken } from '../lib/push';
@@ -60,7 +61,20 @@ export const COMMISSION_RATE = (jobValue: number) => (jobValue > 500 ? 0.05 : 0.
 // Where Supabase sends someone after they tap the reset link in their email.
 // Must also be listed under Authentication -> URL Configuration -> Redirect
 // URLs in the Supabase dashboard, or Supabase ignores it.
-export const RESET_PASSWORD_REDIRECT = 'rockserv://reset-password';
+// On the website the link has to come back to the site itself, so it is built
+// from wherever the site is being served. Both forms need to be on the list.
+export const RESET_PASSWORD_REDIRECT =
+  Platform.OS === 'web' && typeof window !== 'undefined'
+    ? `${window.location.origin}${WEB_BASE_PATH}/reset-password`
+    : 'rockserv://reset-password';
+
+// In a browser the recovery tokens sit in the address bar, where they would be
+// saved to history, synced across devices and shown to anyone looking at the
+// screen. Once read, they are wiped from the URL.
+function clearAuthParamsFromAddressBar() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  window.history.replaceState(null, '', `${WEB_BASE_PATH}/`);
+}
 
 // Supabase returns the recovery tokens in the URL fragment (implicit flow),
 // e.g. rockserv://reset-password#access_token=...&type=recovery. Errors come
@@ -72,7 +86,8 @@ function parseAuthParams(url: string): Record<string, string> {
   if (url.indexOf(marker) < 0) return out;
   raw.split('&').forEach((pair) => {
     const [key, value] = pair.split('=');
-    if (key) out[decodeURIComponent(key)] = decodeURIComponent(value ?? '');
+    // Form encoding: '+' means a space (Supabase sends error text that way).
+    if (key) out[decodeURIComponent(key)] = decodeURIComponent((value ?? '').replace(/\+/g, ' '));
   });
   return out;
 }
@@ -809,6 +824,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const handleUrl = async (url: string | null) => {
       if (!url || !url.includes('reset-password')) return;
       const params = parseAuthParams(url);
+      clearAuthParamsFromAddressBar();
 
       if (params.error_description || params.error) {
         notifyAlert(

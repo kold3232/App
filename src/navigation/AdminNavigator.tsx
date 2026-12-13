@@ -8,6 +8,9 @@ import AdminQueueScreen from '../screens/admin/AdminQueueScreen';
 import { colors } from '../theme';
 import AdminBusinessesNavigator from './AdminBusinessesNavigator';
 import { TabIcon } from './TabIcon';
+import { DesktopSidebar } from './DesktopSidebar';
+import { SIDEBAR_WIDTH, useDesktopGutter, useIsDesktop } from '../lib/layout';
+import { useWindowDimensions } from 'react-native';
 import { AdminTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<AdminTabParamList>();
@@ -21,9 +24,17 @@ const ICONS: Record<keyof AdminTabParamList, { active: keyof typeof Ionicons.gly
 };
 
 export default function AdminNavigator() {
+  // On a computer the bottom tabs become a left-hand menu and each page is
+  // centred in a readable column. Phones are unchanged.
+  const isDesktop = useIsDesktop();
+  const { width } = useWindowDimensions();
+  const gutter = useDesktopGutter(width - SIDEBAR_WIDTH);
   return (
     <Tab.Navigator
+      tabBar={isDesktop ? (props) => <DesktopSidebar {...props} /> : undefined}
       screenOptions={({ route }) => ({
+        tabBarPosition: isDesktop ? 'left' : 'bottom',
+        sceneStyle: isDesktop ? { paddingHorizontal: gutter, backgroundColor: colors.surfaceAlt } : undefined,
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.textFaint,

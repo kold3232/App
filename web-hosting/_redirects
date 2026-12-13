@@ -1,0 +1,4 @@
+# Add this line to the _redirects file at the ROOT of the RockServ website.
+# Any /app/... address (for example /app/reset-password from the password
+# email) loads the web app. Put it after any existing /app rules, if there are any.
+/app/*    /app/index.html   200

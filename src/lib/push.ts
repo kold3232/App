@@ -6,7 +6,8 @@ import { supabase } from './supabase';
 
 // Show an alert even when the app is open, otherwise a business watching one
 // screen gets no sign that a job landed on another.
-Notifications.setNotificationHandler({
+// Browsers get no push notifications from the app (yet), so the web build skips this.
+if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
@@ -25,7 +26,7 @@ Notifications.setNotificationHandler({
  */
 export async function registerForPushNotifications(userId: string): Promise<string | null> {
   // Push tokens are only issued to real hardware.
-  if (!Device.isDevice) return null;
+  if (Platform.OS === 'web' || !Device.isDevice) return null;
 
   try {
     // Android 13+ needs the channel to exist before a token is issued.
@@ -71,7 +72,7 @@ export async function registerForPushNotifications(userId: string): Promise<stri
 
 /** Called on sign-out so a shared handset stops receiving the old account's jobs. */
 export async function unregisterPushToken() {
-  if (!Device.isDevice) return;
+  if (Platform.OS === 'web' || !Device.isDevice) return;
   try {
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;

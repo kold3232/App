@@ -3,6 +3,7 @@ import React from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { colors } from '../theme';
+import { DesktopAuthShell } from '../components/DesktopAuthShell';
 import AdminNavigator from './AdminNavigator';
 import CompanyRootNavigator from './CompanyRootNavigator';
 import CustomerNavigator from './CustomerNavigator';
@@ -34,26 +35,26 @@ export default function RootNavigator() {
           every other branch — otherwise tapping the email would drop someone
           straight into the app without setting a password. */}
       {passwordRecovery ? (
-        <ResetPasswordScreen />
+        <DesktopAuthShell><ResetPasswordScreen /></DesktopAuthShell>
       ) : !hasAcceptedLegal ? (
-        <LegalConsentScreen />
+        <DesktopAuthShell><LegalConsentScreen /></DesktopAuthShell>
       ) : mode === 'customer' ? (
         // The code comes before the sign-up screen, but not before an account
         // that already exists — someone already using RockServ as a customer
         // should not be shut out when the gate goes up.
         !customerAccessGranted && !customerProfile ? (
-          <CustomerAccessGateScreen />
+          <DesktopAuthShell><CustomerAccessGateScreen /></DesktopAuthShell>
         ) : customerProfile ? (
           <CustomerNavigator />
         ) : (
-          <CustomerSignUpScreen />
+          <DesktopAuthShell><CustomerSignUpScreen /></DesktopAuthShell>
         )
       ) : mode === 'company' ? (
-        businessAccount ? <CompanyRootNavigator /> : <BusinessAuthScreen />
+        businessAccount ? <CompanyRootNavigator /> : <DesktopAuthShell><BusinessAuthScreen /></DesktopAuthShell>
       ) : mode === 'employee' ? (
-        myEmployment ? <EmployeeNavigator /> : <EmployeeAuthScreen />
+        myEmployment ? <EmployeeNavigator /> : <DesktopAuthShell><EmployeeAuthScreen /></DesktopAuthShell>
       ) : mode === 'admin' ? (
-        isAdminAuthenticated ? <AdminNavigator /> : <AdminLoginScreen />
+        isAdminAuthenticated ? <AdminNavigator /> : <DesktopAuthShell><AdminLoginScreen /></DesktopAuthShell>
       ) : (
         <ModeSelectScreen />
       )}

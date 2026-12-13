@@ -4,10 +4,49 @@ import React from 'react';
 import { Image, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../components/ui';
 import { useApp } from '../context/AppContext';
-import { colors, spacing } from '../theme';
+import { colors, radius, spacing } from '../theme';
+import { useIsDesktop } from '../lib/layout';
 
 export default function ModeSelectScreen() {
   const { setMode } = useApp();
+  const isDesktop = useIsDesktop();
+
+  // On a computer: a landing page with the pitch on the left and the three
+  // ways in on the right, instead of a phone screen stretched across a monitor.
+  if (isDesktop) {
+    return (
+      <View style={desk.page}>
+        <View style={desk.row}>
+          <View style={desk.left}>
+            <LinearGradient colors={['#F4F5F8', '#DDE1EA']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={desk.logoCard}>
+              <Image source={require('../../assets/logo-transparent.png')} style={desk.logo} resizeMode="contain" />
+            </LinearGradient>
+            <Text style={desk.headline}>Find trusted local tradespeople in Gibraltar, fast.</Text>
+            <Text style={desk.sub}>
+              Get quotes, chat, book and pay vetted local businesses, all in one place.
+            </Text>
+            <View style={styles.footerRow}>
+              <View style={styles.footerDot} />
+              <Text style={styles.footer}>Currently serving Gibraltar only</Text>
+            </View>
+          </View>
+          <View style={desk.card}>
+            <Text style={desk.cardTitle}>How are you using RockServ?</Text>
+            <View style={{ height: spacing.md }} />
+            <Button title="I need a service" onPress={() => setMode('customer')} />
+            <View style={{ height: spacing.sm }} />
+            <Button title="I run a business" onPress={() => setMode('company')} variant="accent" />
+            <View style={{ height: spacing.sm }} />
+            <Button title="I work for a business" onPress={() => setMode('employee')} variant="outline" />
+            <Text style={desk.hint}>You can switch between these anytime from your profile.</Text>
+          </View>
+        </View>
+        <Pressable onPress={() => setMode('admin')} hitSlop={12} style={desk.adminWrap}>
+          <Text style={styles.adminLink}>RockServ team? Admin sign-in</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -73,4 +112,25 @@ const styles = StyleSheet.create({
   footerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   footer: { textAlign: 'center', color: '#64749B', fontSize: 12, fontWeight: '600' },
   adminLink: { textAlign: 'center', color: '#4A5A85', fontSize: 11.5, marginTop: spacing.md, textDecorationLine: 'underline' },
+});
+
+const desk = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
+  row: { flexDirection: 'row', alignItems: 'center', width: '100%', maxWidth: 1080, gap: spacing.xl * 2 },
+  left: { flex: 1, alignItems: 'flex-start' },
+  logoCard: { borderRadius: 28, paddingHorizontal: spacing.xl, paddingVertical: spacing.lg },
+  logo: { width: 220, height: 58 },
+  headline: { color: colors.textInverse, fontSize: 44, fontWeight: '800', lineHeight: 52, marginTop: spacing.xl, maxWidth: 560 },
+  sub: { color: '#A9B8D6', fontSize: 18, lineHeight: 27, marginTop: spacing.md, marginBottom: spacing.xl, maxWidth: 520 },
+  card: {
+    width: 400,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1,
+    borderRadius: radius.xl,
+    padding: spacing.xl,
+  },
+  cardTitle: { color: colors.textInverse, fontSize: 18, fontWeight: '700' },
+  hint: { color: '#7C8BAE', fontSize: 12.5, textAlign: 'center', marginTop: spacing.md },
+  adminWrap: { position: 'absolute', bottom: spacing.lg },
 });
