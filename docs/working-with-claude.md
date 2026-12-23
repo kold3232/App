@@ -64,12 +64,14 @@ with file paths. Most of it can be pasted straight into an issue.
 
 ## 2. Checking each other's work
 
-Every pull request gets reviewed by Claude automatically — you don't have to
-ask. It comments on the pull request with anything it thinks is wrong.
-
-You can also ask for a second look by commenting on the pull request:
+Reviews happen when you ask for one, not automatically. Comment on the pull
+request:
 
 > @claude review this for bugs. Pay attention to the payment maths.
+
+It replies on the pull request with anything it thinks is wrong. Saying what
+you're worried about, as above, gets you a much better answer than "review
+this".
 
 **That is not the same as approving it.** See the next section.
 
@@ -147,7 +149,7 @@ over a message; they're already public in the shipped app.
 - **Tagging `@claude` runs on Aidan's Claude subscription**, whoever does the
   tagging. It's shared, so it's worth being a bit deliberate rather than
   tagging it at everything.
-- **Every pull request gets reviewed automatically**, including every new push
-  to one. That's the biggest consumer of the allowance.
+- **Nothing runs unless someone asks.** There is no automatic review — if you
+  want a pull request checked, comment `@claude review this` on it.
 - **Claude works from the `main` branch.** You don't need to tell it which
   branch to use.
