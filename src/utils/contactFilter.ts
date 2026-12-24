@@ -1,5 +1,5 @@
 // Mirrors public.looks_like_contact_details and
-// public.looks_like_payment_evasion in supabase/schema.sql. The database is
+// public.looks_like_payment_evasion in the database. The database is
 // what actually enforces these — both sides of a chat hold a real session
 // token and can post without going near our screen — but running the same
 // rules here means the sender gets an explanation instead of an error.
@@ -22,8 +22,11 @@ const PAYMENT_SERVICES =
 const LEAVING_PLATFORM =
   /(off|outside|outside\s+of|away\s+from|without|bypass|bypassing|skip|skipping|avoid|avoiding|not\s+through)\s+(the\s+|this\s+)?app\b/i;
 const OFF_PLATFORM = /off[\s-]*platform/i;
-// Cash, but only where the phrase itself is the evasion.
-const CASH_EVASION = /(cash\s*in\s*hand|cash\s*job|cash\s+deal|under\s+the\s+table|off\s+the\s+books)/i;
+// Cash, however it is asked for: jobs are paid by card in the app. Things that
+// only have cash in the name (a cash register, a cash machine) get through.
+const CASH = /\bcash\b(?!\s*(registers?|machines?|points?|desks?|box(es)?|drawers?|tills?|back)\b)/i;
+const CASH_OTHER_WORDS =
+  /(\ben\s+efectivo|en\s+met[aá]lico|under\s+the\s+table|off\s+the\s+books|cash\s*in\s*hand|cash\s*job)/i;
 // Dealing directly. Narrow on purpose: "between us" and "go direct" are
 // ordinary English ("I will go directly to the merchant for the tiles"), so
 // only phrasings that name the payment or the deal count.
@@ -44,19 +47,18 @@ export function containsContactDetails(text: string): boolean {
  * Masking contact details stops the casual swap of phone numbers. It does not
  * stop the other half of the same move — "send it to my Revolut", "cash in
  * hand and we skip the app" — which is where the commission is lost.
- *
- * Bare mentions of cash are deliberately absent. Until RockServ takes payment
- * in the app, "can I pay cash on the day?" is an ordinary question with no
- * in-app answer, and blocking it would punish people for using the app
- * correctly.
  */
+export function mentionsCash(text: string): boolean {
+  return CASH.test(text) || CASH_OTHER_WORDS.test(text);
+}
+
 export function containsPaymentEvasion(text: string): boolean {
   if (!text) return false;
   return (
     PAYMENT_SERVICES.test(text) ||
     LEAVING_PLATFORM.test(text) ||
     OFF_PLATFORM.test(text) ||
-    CASH_EVASION.test(text) ||
+    mentionsCash(text) ||
     DIRECT_DEAL.test(text)
   );
 }
@@ -67,6 +69,9 @@ export const CONTACT_BLOCKED_MESSAGE =
 export const PAYMENT_BLOCKED_MESSAGE =
   'Bank details and payment apps can’t be sent in RockServ chat, and neither can arranging the job off the app. Agreeing the work here is what keeps it covered — if it happens off RockServ, neither side has any protection if something goes wrong.';
 
+export const CASH_BLOCKED_MESSAGE =
+  'RockServ jobs are paid by card in the app, so cash can’t be arranged in chat. You only pay once the business marks the work as finished, apart from any deposit you agree to.';
+
 /**
  * Both rules in one call, returning the message that fits what was typed
  * rather than a generic refusal. The caller shows it and stops; the database
@@ -74,6 +79,7 @@ export const PAYMENT_BLOCKED_MESSAGE =
  */
 export function blockedMessageFor(text: string): string | null {
   if (containsContactDetails(text)) return CONTACT_BLOCKED_MESSAGE;
+  if (mentionsCash(text)) return CASH_BLOCKED_MESSAGE;
   if (containsPaymentEvasion(text)) return PAYMENT_BLOCKED_MESSAGE;
   return null;
 }
