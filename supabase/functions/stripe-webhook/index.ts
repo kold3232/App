@@ -100,14 +100,40 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     .maybeSingle();
   if (!payment) {
     console.error('No matching job_payments row for payment intent', intent.id);
+    // A RockServ job charge that no row points at is an orphan — an older
+    // intent superseded by a newer one. The customer has been charged for
+    // nothing we can attach it to, so return it.
+    if (intent.metadata?.rockserv_request_id) {
+      await stripe.refunds.create(
+        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
+        { idempotencyKey: `orphan-refund:${intent.id}` }
+      );
+    }
     return;
   }
   if (payment.status === 'paid') return; // Stripe retries — second time is a no-op.
 
-  await admin
+  const { error: paidError } = await admin
     .from('job_payments')
     .update({ status: 'paid', paid_at: new Date().toISOString() })
     .eq('id', payment.id);
+  if (paidError) {
+    // The one-paid-per-kind index rejected it: this job payment was already
+    // settled by another intent, so this charge is a duplicate. Give it back
+    // in full, including the application fee, rather than keep the money.
+    console.error('Duplicate job payment, refunding', intent.id, paidError.message);
+    try {
+      await stripe.refunds.create(
+        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
+        { idempotencyKey: `dup-refund:${intent.id}` }
+      );
+    } catch (err) {
+      console.error('Could not refund duplicate payment', intent.id, err);
+      // Non-2xx makes Stripe retry the event instead of losing the duplicate.
+      throw err;
+    }
+    return;
+  }
 
   // The balance being paid settles the platform's commission on that job too:
   // it was taken as an application fee out of this very charge, so there is

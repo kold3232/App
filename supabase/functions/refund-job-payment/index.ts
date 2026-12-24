@@ -92,15 +92,19 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Only the business paid for this job can refund it.' }, 403);
     }
 
-    await stripe.refunds.create({
-      payment_intent: payment.stripe_payment_intent_id,
-      // Pull the money back out of the business's balance rather than leaving
-      // RockServ out of pocket for a refund it did not decide on.
-      reverse_transfer: true,
-      // And give back the commission. A job that did not happen should not
-      // have earned a fee.
-      refund_application_fee: true,
-    });
+    await stripe.refunds.create(
+      {
+        payment_intent: payment.stripe_payment_intent_id,
+        // Pull the money back out of the business's balance rather than leaving
+        // RockServ out of pocket for a refund it did not decide on.
+        reverse_transfer: true,
+        // And give back the commission. A job that did not happen should not
+        // have earned a fee.
+        refund_application_fee: true,
+      },
+      // A double tap must not become two refunds.
+      { idempotencyKey: `refund:${payment.id}` }
+    );
 
     // The webhook confirms this too; writing it here means the business sees
     // the result immediately rather than waiting for Stripe to call back.

@@ -191,7 +191,53 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Could not work out the payment. Please contact RockServ.' }, 500);
     }
 
-    const paymentIntent = await stripe.paymentIntents.create({
+    // Double-charge guard. Every call used to mint a brand-new PaymentIntent,
+    // so a double tap, a retry after a dropped response, or two devices could
+    // leave two live intents for one bill — and the customer could pay both.
+    // Only the newest is recorded on the row, so the other charge would have
+    // taken money with nothing to show for it. Instead: one open intent per
+    // job payment, reused while it is still valid.
+    const pending = payments.find((p) => p.kind === kind && p.status === 'pending');
+    if (pending?.stripe_payment_intent_id) {
+      try {
+        const prior = await stripe.paymentIntents.retrieve(pending.stripe_payment_intent_id);
+        if (prior.status === 'succeeded' || prior.status === 'processing') {
+          // Money has moved, or is about to; the webhook will mark it paid.
+          return jsonResponse(
+            { error: 'A payment for this is already going through. Give it a moment, then refresh.' },
+            409
+          );
+        }
+        const reusable =
+          ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(prior.status) &&
+          prior.amount === toPence(amount) &&
+          prior.application_fee_amount === toPence(commission);
+        if (reusable && prior.client_secret) {
+          return jsonResponse(
+            {
+              clientSecret: prior.client_secret,
+              amount,
+              commission,
+              businessName: business.name ?? listing.name ?? 'the business',
+            },
+            200
+          );
+        }
+        // Stale (the amount changed, or it was cancelled): retire it so it can
+        // never be paid alongside its replacement.
+        if (prior.status !== 'canceled') {
+          await stripe.paymentIntents.cancel(prior.id);
+        }
+      } catch (err) {
+        // If it cannot be inspected or cancelled we cannot prove it is safe to
+        // open a second one, so refuse rather than risk a double charge.
+        console.error('could not check existing payment intent', err);
+        return jsonResponse({ error: 'Could not start the payment. Please try again.' }, 500);
+      }
+    }
+
+    const paymentIntent = await stripe.paymentIntents.create(
+      {
       amount: toPence(amount),
       currency: 'gbp',
       application_fee_amount: toPence(commission),
@@ -209,12 +255,26 @@ Deno.serve(async (req) => {
         rockserv_customer_id: customerId,
       },
       automatic_payment_methods: { enabled: true },
-    });
+      },
+      {
+        // Concurrent identical calls (double tap, two devices) resolve to the
+        // same intent at Stripe. The key changes whenever the state we reason
+        // from changes (a new attempt row, or a retired intent).
+        idempotencyKey: [
+          'job',
+          requestId,
+          kind,
+          toPence(amount),
+          toPence(commission),
+          payments.filter((p) => p.kind === kind).length,
+          pending?.stripe_payment_intent_id ?? 'none',
+        ].join(':'),
+      }
+    );
 
     // Recorded before the sheet opens so the webhook always has a row to find.
     // A pending row with no payment behind it is harmless; a successful charge
     // with nothing to attach it to is not.
-    const pending = payments.find((p) => p.kind === kind && p.status === 'pending');
     if (pending) {
       await admin
         .from('job_payments')
