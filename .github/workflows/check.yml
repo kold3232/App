@@ -1,0 +1,67 @@
+name: Check
+
+# Runs on every pull request, and on every branch Claude pushes. Builds a throwaway copy of the database, applies
+# the change to it, and makes sure the app still works against the result.
+# Nothing here can reach the live project.
+
+on:
+  pull_request:
+  push:
+    branches: ['claude/**']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  database:
+    name: Database
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: throwaway
+      PGDATABASE: postgres
+      SUPABASE_CLI: npx --yes supabase@3.5.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: supabase/tests/run.sh
+
+  app:
+    name: App
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Build the iPhone bundle
+        run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/bundle"
+
+  functions:
+    name: Server functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes deno@2.9.10 check --no-config supabase/functions/*/index.ts

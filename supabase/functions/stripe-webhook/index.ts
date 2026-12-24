@@ -93,11 +93,15 @@ async function markPaymentStatus(session: Stripe.Checkout.Session, status: 'expi
 async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
   const admin = adminClient();
 
-  const { data: payment } = await admin
+  const { data: payment, error: lookupError } = await admin
     .from('job_payments')
     .select('id, request_id, kind, status')
     .eq('stripe_payment_intent_id', intent.id)
     .maybeSingle();
+  // Not being able to look is not the same as not finding it. Without this, a
+  // moment's trouble reaching the database would refund a genuine payment.
+  // Throwing makes Stripe send the event again.
+  if (lookupError) throw lookupError;
   if (!payment) {
     console.error('No matching job_payments row for payment intent', intent.id);
     // A RockServ job charge that no row points at is an orphan — an older
@@ -117,6 +121,9 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     .from('job_payments')
     .update({ status: 'paid', paid_at: new Date().toISOString() })
     .eq('id', payment.id);
+  // 23505 is the one-paid-per-kind index saying no. Anything else is a fault
+  // on our side, so let Stripe try again rather than give the money back.
+  if (paidError && paidError.code !== '23505') throw paidError;
   if (paidError) {
     // The one-paid-per-kind index rejected it: this job payment was already
     // settled by another intent, so this charge is a duplicate. Give it back

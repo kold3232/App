@@ -194,11 +194,15 @@ of the two tags. It is a genuine second pair of eyes. **It is not a sign-off.**
 
 ## 6. How a change actually reaches the app
 
-Merging a pull request does **not** put anything on anyone's phone. Merging
-only updates the code on GitHub. Shipping is separate and manual:
+Two things happen in different ways.
 
-**App code (JavaScript/TypeScript only)** — over-the-air, no App Store review,
-phones pick it up within a launch or two:
+**The database and server functions go live by themselves** when a pull request
+is merged into `main`. Every pull request is first tested against a throwaway
+copy of the database, and shows a green tick or a red cross. Do not merge on a
+red cross. Comment `@claude the checks failed, please fix them` instead.
+
+**The app on people's phones does not.** Somebody sends it, with no App Store
+review, and phones pick it up within a launch or two:
 
 ```bash
 git pull origin main
@@ -208,20 +212,8 @@ npx eas-cli update --channel production --platform ios --message "what changed"
 `--platform ios` is required. Web bundling breaks on Stripe's card component,
 and without the flag the command fails.
 
-**Server functions** — each deployed by hand:
-
-```bash
-npx supabase functions deploy <function-name>
-```
-
-**Database changes** — paste the relevant block from `supabase/schema.sql`
-into the Supabase SQL editor and run it.
-
 **Native changes** (new packages, new permissions) need a full build and Apple
 review. Those are not over-the-air.
-
-So: a merged pull request is *not* live. Someone has to ship it. `BACKLOG.md`
-tracks which changes are merged but not yet deployed.
 
 One trap worth knowing: an over-the-air update only reaches phones whose build
 matches the current native fingerprint. Someone on an older build will never
@@ -258,7 +250,8 @@ eyes, not approval. Read the change, or get someone who can, before pressing
 | What's outstanding | `BACKLOG.md` |
 | App screens | `src/screens/` |
 | Shared state and data access | `src/context/AppContext.tsx` |
-| Database schema, security rules, triggers | `supabase/schema.sql` |
+| Database changes | `supabase/migrations/` (older history in `supabase/schema.sql`) |
+| Database tests | `supabase/tests/` |
 | Server functions (payments, push, Stripe) | `supabase/functions/` |
 | Project rules for AI assistants | `AGENTS.md` and `CLAUDE.md` |
 
