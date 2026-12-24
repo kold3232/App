@@ -247,6 +247,8 @@ Deno.serve(async (req) => {
         title = 'Time confirmed';
         body = request.scheduled_for
           ? `${listingName} confirmed ${new Date(request.scheduled_for as string).toLocaleString('en-GB', {
+              // The server runs on UTC, an hour or two behind Gibraltar.
+              timeZone: 'Europe/Gibraltar',
               weekday: 'short',
               day: 'numeric',
               month: 'short',

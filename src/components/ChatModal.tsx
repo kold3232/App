@@ -52,6 +52,7 @@ export function ChatModal({
   const [showQuoteForm, setShowQuoteForm] = useState(false);
   const [quoteAmount, setQuoteAmount] = useState('');
   const [sendingImage, setSendingImage] = useState(false);
+  const [savingQuote, setSavingQuote] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
@@ -83,7 +84,7 @@ export function ChatModal({
 
   const latestQuote = useMemo(() => [...thread].reverse().find((m) => m.kind === 'quote'), [thread]);
 
-  function handleSend() {
+  async function handleSend() {
     const body = text.trim();
     if (!body) return;
     // The database rejects these outright; catching it here turns what would
@@ -93,11 +94,16 @@ export function ChatModal({
       notify('Keep it in the app', blocked);
       return;
     }
-    sendMessage(request.id, perspective, body);
     setText('');
+    const { error } = await sendMessage(request.id, perspective, body);
+    if (error) {
+      // Put it back, ahead of anything typed in the meantime.
+      setText((typedSince) => (typedSince ? `${body}\n${typedSince}` : body));
+      notify('Message not sent', error);
+    }
   }
 
-  function handleSendQuote() {
+  async function handleSendQuote() {
     const value = parseFloat(quoteAmount);
     if (!value || value <= 0) {
       notify('Enter an amount', 'Please enter a quote amount to send.');
@@ -109,13 +115,22 @@ export function ChatModal({
       notify('Too small to charge', tooSmallToCharge('a quote'));
       return;
     }
-    sendQuote(request.id, value);
+    setSavingQuote(true);
+    const { error } = await sendQuote(request.id, value);
+    setSavingQuote(false);
+    if (error) {
+      notify('Quote not sent', error);
+      return;
+    }
     setQuoteAmount('');
     setShowQuoteForm(false);
   }
 
-  function handleAcceptQuote(amount: number) {
-    acceptQuote(request.id, amount);
+  async function handleAcceptQuote(amount: number) {
+    setSavingQuote(true);
+    const { error } = await acceptQuote(request.id, amount);
+    setSavingQuote(false);
+    if (error) notify('Quote not accepted', error);
   }
 
   async function handlePickImage() {
@@ -134,8 +149,9 @@ export function ChatModal({
       // Uploading a photo takes a moment, and without this the tap looked
       // like it had done nothing at all.
       setSendingImage(true);
-      await sendImageMessage(request.id, perspective, result.assets[0].uri);
+      const { error } = await sendImageMessage(request.id, perspective, result.assets[0].uri);
       setSendingImage(false);
+      if (error) notify('Photo not sent', error);
     }
   }
 
@@ -208,7 +224,7 @@ export function ChatModal({
                         </View>
                       ) : !readOnly && perspective === 'customer' && isLatest && !request.quoteAccepted ? (
                         <View style={{ marginTop: spacing.sm }}>
-                          <Button title="Accept quote" onPress={() => handleAcceptQuote(m.amount ?? 0)} />
+                          <Button title="Accept quote" onPress={() => handleAcceptQuote(m.amount ?? 0)} disabled={savingQuote} />
                         </View>
                       ) : null}
                     </View>
@@ -250,7 +266,7 @@ export function ChatModal({
                 />
                 <View style={styles.quoteFormActions}>
                   <View style={{ flex: 1 }}>
-                    <Button title="Send quote" onPress={handleSendQuote} />
+                    <Button title="Send quote" onPress={handleSendQuote} disabled={savingQuote} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Button title="Cancel" variant="secondary" onPress={() => setShowQuoteForm(false)} />

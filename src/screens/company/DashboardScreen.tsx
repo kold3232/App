@@ -85,6 +85,7 @@ export default function DashboardScreen() {
 
   const [completingId, setCompletingId] = useState<string | null>(null);
   const [jobValueInput, setJobValueInput] = useState('');
+  const [saving, setSaving] = useState(false);
   const [chatRequestId, setChatRequestId] = useState<string | null>(null);
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [assignNotes, setAssignNotes] = useState('');
@@ -107,7 +108,7 @@ export default function DashboardScreen() {
     setJobValueInput(quotedAmount ? String(quotedAmount) : '');
   }
 
-  function confirmCompleting(id: string) {
+  async function confirmCompleting(id: string) {
     const value = parseFloat(jobValueInput);
     if (!value || value <= 0) {
       notify('Enter a job value', 'Please enter the final job value to complete this booking.');
@@ -119,8 +120,21 @@ export default function DashboardScreen() {
       notify('Too small to charge', tooSmallToCharge('a job'));
       return;
     }
-    completeRequest(id, value);
+    setSaving(true);
+    const { error } = await completeRequest(id, value);
+    setSaving(false);
+    if (error) {
+      notify('Job not finished', error);
+      return;
+    }
     setCompletingId(null);
+  }
+
+  async function handleAnswer(id: string, status: 'accepted' | 'declined') {
+    setSaving(true);
+    const { error } = await updateRequestStatus(id, status);
+    setSaving(false);
+    if (error) notify(status === 'accepted' ? 'Job not accepted' : 'Job not declined', error);
   }
 
   async function handleAssign(requestId: string, employeeId: string, address?: string) {
@@ -354,7 +368,7 @@ export default function DashboardScreen() {
                         <Button title="Cancel" variant="outline" onPress={() => setCompletingId(null)} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Button title="Finish job" variant="accent" onPress={() => confirmCompleting(item.id)} />
+                        <Button title="Finish job" variant="accent" onPress={() => confirmCompleting(item.id)} disabled={saving} />
                       </View>
                     </View>
                   </View>
@@ -392,7 +406,7 @@ export default function DashboardScreen() {
 
                       {item.status === 'pending' && (
                         <View style={{ flex: 1 }}>
-                          <Button title="Accept" onPress={() => updateRequestStatus(item.id, 'accepted')} />
+                          <Button title="Accept" onPress={() => handleAnswer(item.id, 'accepted')} disabled={saving} />
                         </View>
                       )}
 
@@ -421,7 +435,7 @@ export default function DashboardScreen() {
                     {/* Declining is deliberate, so it is a link rather than a
                         button sitting next to Accept. */}
                     {item.status === 'pending' && (
-                      <Pressable onPress={() => updateRequestStatus(item.id, 'declined')} hitSlop={8}>
+                      <Pressable onPress={() => handleAnswer(item.id, 'declined')} disabled={saving} hitSlop={8}>
                         <Text style={styles.decline}>Can't take this one</Text>
                       </Pressable>
                     )}
