@@ -9,50 +9,21 @@ then — check before trusting it.
 
 ---
 
-## 1. Deployed? — verify these first
+## 1. Deploying
 
-Code for all of this is committed and pushed, but a commit is not a deploy. The
-database and the Edge Functions are updated by hand, so each of these may or may
-not be live. **Check these before building anything new**, because the features
-below look finished in the repository and may do nothing in the app.
+The database, the server functions and the app all go live by themselves when a
+pull request is merged into `main` (`.github/workflows/deploy.yml`). The first run also
+applies anything from the end of `schema.sql` that was never pasted in by hand.
 
-### The reply tracking and nudge ("nothing goes silent")
+Still done by hand:
 
-Commit `63a18ba`. Three separate steps, all needed:
+- **The nudge schedule**, once: `supabase/cron/nudge-stale-requests.sql`, with
+  `<PROJECT_REF>` and `<SERVICE_ROLE_KEY>` filled in. Not committed with the key
+  in it. Check with `select * from cron.job;`
 
-1. The SQL block in `supabase/schema.sql` headed
-   `-- RockServ — nothing goes silent` (line 2272 to just before
-   `-- RockServ — nothing unpayable`) — paste into the Supabase SQL editor and
-   run.
-2. `npx supabase functions deploy nudge-stale-requests`
-3. Schedule it: `supabase/cron/nudge-stale-requests.sql`, with `<PROJECT_REF>`
-   and `<SERVICE_ROLE_KEY>` filled in. **Do not commit it with the key in.**
-
-Check it worked: `select * from cron.job;` should list `nudge-stale-requests`,
-and `select * from cron.job_run_details order by start_time desc limit 10;`
-shows whether it has been running.
-
-Without step 1 the app still works — the column simply never fills, so the
-"no reply yet" line and the response-time badge never appear.
-
-### The £0.30 payment minimum
-
-Commit `f608b3c`. A £0.01 quote failed with "Could not start the payment"
-because Stripe will not process a card charge under 30p in sterling.
-
-1. `npx supabase functions deploy create-job-payment` — this is the one that
-   actually fixes the error.
-2. The updated `check_deposit_amount` at the end of `supabase/schema.sql`
-   (optional; a backstop so a business cannot request an unpayable deposit).
-
-### The customer access code
-
-Reported done in October. The gate is live in the app either way: with no row in
-`app_access_codes` the customer side is simply open to everyone.
-
-- Change the code: re-run the insert in that block with a new value. No release.
-- Open the customer side to everyone:
-  `delete from public.app_access_codes where area = 'customer';`
+Customer access code: change it by re-running the insert with a new value; open
+the customer side to everyone with
+`delete from public.app_access_codes where area = 'customer';`
 
 ---
 
@@ -171,19 +142,11 @@ Raised at some point and neither accepted nor rejected:
 
 ---
 
-## Deploying anything, in short
+## Sending the app to phones
 
 ```bash
-git pull origin claude/lightningservice-delivery-app-1u3s3b
-
-# App code (JS/TS only — no native changes):
+git pull origin main
 npx eas-cli update --channel production --platform ios --message "what changed"
-
-# Edge Functions:
-npx supabase functions deploy <function-name>
-
-# Database: paste the relevant block of supabase/schema.sql into the
-# Supabase SQL editor and run it.
 ```
 
 `--platform ios` is required on every update until `react-native-web` goes.

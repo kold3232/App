@@ -1,0 +1,105 @@
+<a class="skip" href="#how">Skip the 3D and read how it works</a>
+<header class="nav">
+  <a class="plate logo" href="#top" aria-label="RockServ, back to the top"><img src="%LOGO%" width="150" height="40" alt="RockServ"></a>
+  <nav class="plate bar" aria-label="Main">
+    <div class="seg" role="group" aria-label="Weather on the Rock">
+      <button id="calm" aria-pressed="true">Calm</button><button id="levanter" aria-pressed="false">Levanter</button>
+    </div>
+    <button id="sound" aria-pressed="false">Sound off</button>
+    <a class="wide" href="#leaking">Jobs</a>
+    <a class="wide" href="#how">How it works</a>
+    <a class="wide" href="#trades">For trades</a>
+    <a class="go" href="%STORE%">Get the app</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <h1><span class="fit" data-max=".44">The Rock,</span> <span class="fit" data-max=".44">sorted.</span></h1>
+    <canvas id="rock" aria-label="The Rock of Gibraltar in 3D, with giant tools you can pick up and throw into the bay"></canvas>
+    <p class="note left">RockServ is the app for finding a plumber, an electrician or any other trade in Gibraltar.</p>
+    <p class="note right">Pick up a tool and throw it. <button id="again">Drop them again</button></p>
+  </section>
+
+  <section class="say">
+    <p>You know somebody who knows somebody who did a bathroom once. They might ring you back on Thursday. Or you could put the job in one place, get a price, and pay when it’s finished.</p>
+    <div class="count" aria-live="polite">
+      <strong id="count">Four things on this page are broken. Fix them.</strong>
+      <span class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>
+  </section>
+
+  <section class="job leak" id="leaking">
+    <h2 class="word fit" data-off="Leaking" data-on="Dry.">Leaking</h2>
+    <canvas aria-label="A burst pipe filling the room with water, with a red valve wheel you can turn to shut it off"></canvas>
+    <div class="strip"><b>Plumbers</b><p data-off="The pipe’s gone. Turn the red wheel clockwise until it stops." data-on="Dry as a bone. The duck will get over it."></p><button data-off="Get someone in" data-on="Break it again"></button></div>
+  </section>
+
+  <section class="job dark" id="dark">
+    <canvas aria-label="A dark room lit by a torch, with a plug on a cable to push into a wall socket"></canvas>
+    <h2 class="word fit" data-off="Dark" data-on="Lit.">Dark</h2>
+    <div class="strip"><b>Electricians</b><p data-off="You have a torch. Find the plug, then find the socket." data-on="There you are. Give a lamp a nudge."></p><button data-off="Get someone in" data-on="Break it again"></button></div>
+  </section>
+
+  <section class="job drab" id="faded">
+    <canvas aria-label="A row of faded houses at Catalan Bay, and a paint roller that follows the pointer"></canvas>
+    <h2 class="word fit" data-off="Faded" data-on="Fresh.">Faded</h2>
+    <div class="strip"><b>Painters</b><p data-off="Catalan Bay has gone grey. Pick a colour and roll it on." data-on="That’s more like it. Keep going if you like."></p><button data-off="Get someone in" data-on="Break it again"></button></div>
+    <div class="pots" role="group" aria-label="Paint colour"></div>
+  </section>
+
+  <section class="job loose" id="loose">
+    <canvas aria-label="A tiled floor that has come loose. Moving across the tiles presses them back into place"></canvas>
+    <h2 class="word fit" data-off="Loose" data-on="Level.">Loose</h2>
+    <div class="strip"><b>Tilers</b><p data-off="The floor’s come up. Run your hand over it and press the tiles down." data-on="Flat as Marina Bay on a good day."></p><button data-off="Get someone in" data-on="Break it again"></button></div>
+  </section>
+
+  <section class="how" id="how">
+    <h2>In real life, you just press the button</h2>
+    <div class="flow">
+      <ol id="steps"></ol>
+      <div class="phone" aria-hidden="true"><div class="screen" id="screen"></div></div>
+    </div>
+  </section>
+
+  <section class="list">
+    <h2>Eleven trades on the Rock</h2>
+    <ul id="tradelist"></ul>
+    <p class="soon">Decorators, photographers and caterers are coming next.</p>
+  </section>
+
+  <section class="biz" id="trades">
+    <div>
+      <h2>Do the job. Skip the chasing.</h2>
+      <p>Listing is free. The customer pays in the app when the work is done, our commission comes off, and the rest goes to your bank through Stripe.</p>
+      <ul>
+        <li>Ask for a deposit before you buy materials</li>
+        <li>Set the days and hours people can book</li>
+        <li>Hand jobs to your staff from your phone</li>
+        <li>Reviews only come from finished jobs</li>
+      </ul>
+    </div>
+    <div class="sum">
+      <label for="value">A job worth</label>
+      <output id="worth" for="value">£320</output>
+      <input id="value" type="range" min="20" max="2000" step="10" value="320">
+      <div class="split" aria-hidden="true"><span id="keepbar"></span><span id="feebar"></span></div>
+      <dl><div><dt>You keep</dt><dd id="keep">£288</dd></div><div><dt>RockServ takes</dt><dd id="fee">£32</dd></div></dl>
+      <p id="rate">10% on jobs up to £500.</p>
+    </div>
+  </section>
+
+  <section class="night" id="end">
+    <div class="last">
+      <h2>What needs fixing?</h2>
+      <p id="lights">The more you fix, the more lights come on.</p>
+      <div class="acts"><a class="go big" href="%STORE%">Get RockServ for iPhone</a><a class="line" href="mailto:support@rockserv.gi">support@rockserv.gi</a></div>
+    </div>
+    <footer>
+      <span>RockServ, Gibraltar</span>
+      <a href="https://kold3232.github.io/App/support.html">Support</a>
+      <a href="https://kold3232.github.io/App/privacy.html">Privacy</a>
+      <a href="https://kold3232.github.io/App/terms.html">Terms</a>
+    </footer>
+  </section>
+</main>

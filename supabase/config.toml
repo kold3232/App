@@ -1,0 +1,8 @@
+# Read by the Supabase command line when it deploys.
+project_id = "rockserv"
+
+# Stripe calls this one directly and has no RockServ login, so the login check
+# has to be off. The function checks Stripe's signature instead. Turn this on
+# and every payment stops being recorded.
+[functions.stripe-webhook]
+verify_jwt = false
