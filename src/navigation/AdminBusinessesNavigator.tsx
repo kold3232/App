@@ -3,6 +3,7 @@ import React from 'react';
 import { useApp } from '../context/AppContext';
 import AdminBusinessDetailScreen from '../screens/admin/AdminBusinessDetailScreen';
 import AdminBusinessesListScreen from '../screens/admin/AdminBusinessesListScreen';
+import ListingEditorScreen from '../screens/company/ListingEditorScreen';
 import { colors } from '../theme';
 import { HeaderBackButton } from './HeaderBackButton';
 import { AdminBusinessesStackParamList } from './types';
@@ -33,6 +34,13 @@ export default function AdminBusinessesNavigator() {
           title: adminBusinesses.find((b) => b.id === route.params.businessId)?.businessName ?? 'Business',
         })}
       />
+      {/* The business's own listing editor, opened by an admin on their behalf. */}
+      <Stack.Screen
+        name="ListingEditor"
+        component={ListingEditorScreen}
+        options={({ route }) => ({ title: route.params?.listingId ? 'Edit listing' : 'New listing' })}
+      />
     </Stack.Navigator>
   );
 }
+
