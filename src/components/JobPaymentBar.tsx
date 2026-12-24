@@ -187,8 +187,8 @@ export function JobPaymentBar({
         <Row
           icon="alert-circle-outline"
           tone="warn"
-          label="Set up payments to get paid in the app"
-          detail="Settings › Payments. Until then this job has to be settled between you and the customer directly."
+          label="Set up payments to get paid"
+          detail="Customers pay by card in RockServ, so this one can't pay you until you finish Settings › Payments."
         />
       </View>
     );

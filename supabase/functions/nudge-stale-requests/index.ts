@@ -6,8 +6,8 @@
 // a business to do their own job cannot go wrong.
 //
 // Runs on a schedule rather than in response to anything, so it is called by
-// cron and has no user attached. Only something holding the service role key
-// can invoke it; see the check below.
+// cron and has no user attached. Only the database's own timer, or something
+// holding the service role key, can invoke it; see the check below.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 import { sendExpoPush, type PushMessage } from '../_shared/expoPush.ts';
@@ -34,15 +34,22 @@ Deno.serve(async (req) => {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
 
-  // There is no user to authenticate, so the key itself is the credential. A
-  // signed-in customer must not be able to fire this off.
-  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-  if (!serviceRoleKey || token !== serviceRoleKey) {
-    return json({ ok: false, reason: 'not authorised' }, 401);
-  }
+  if (!serviceRoleKey) return json({ ok: false, reason: 'not configured' }, 500);
 
   try {
     const admin = createClient(supabaseUrl, serviceRoleKey);
+
+    // There is no user to authenticate, so the key itself is the credential. A
+    // signed-in customer must not be able to fire this off. The timer's key is
+    // made by the database and only the database can say whether it is right.
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    if (token !== serviceRoleKey) {
+      const timerKey = req.headers.get('x-timer-key');
+      const { data: genuine } = timerKey
+        ? await admin.rpc('is_timer_key', { p_name: 'nudge-stale-requests', p_key: timerKey })
+        : { data: false };
+      if (genuine !== true) return json({ ok: false, reason: 'not authorised' }, 401);
+    }
 
     const hours = Number(Deno.env.get('NUDGE_AFTER_HOURS') ?? DEFAULT_NUDGE_AFTER_HOURS);
     const cutoff = new Date(Date.now() - hours * 3600 * 1000).toISOString();
