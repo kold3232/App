@@ -35,3 +35,14 @@ grant select, insert, update, delete on storage.objects to anon, authenticated, 
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+
+-- Supabase's timers. Kept in a table here instead of being run.
+create schema cron;
+create table cron.job (jobid bigserial, jobname text unique, schedule text, command text, active boolean default true);
+create function cron.schedule(name text, at text, run text) returns bigint language sql as $$
+  insert into cron.job (jobname, schedule, command) values (name, at, run)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid $$;
+create schema net;
+create table net.sent (url text, headers jsonb);
+create function net.http_post(url text, headers jsonb, body jsonb) returns bigint language sql as $$
+  insert into net.sent values (url, headers); select 1::bigint $$;

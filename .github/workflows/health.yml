@@ -1,0 +1,47 @@
+name: Health check
+
+# Looks at the live project and changes nothing: is every database change in,
+# are the server functions there, are the timers running, are there backups.
+# Runs after every Deploy, and by hand from the Actions tab.
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    name: Is everything live
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT: fdrzrngfvwavutmdluud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global supabase@3.5.0
+      - run: supabase link --project-ref "$PROJECT"
+      - name: Database changes
+        if: always()
+        run: supabase migration list --remote
+      - name: Server functions
+        if: always()
+        run: supabase functions list --remote="$PROJECT"
+      - name: Timers
+        if: always()
+        run: supabase db query --remote --read-only "select j.jobname, j.schedule, j.active, d.status as last_result, d.start_time as last_run from cron.job j left join lateral (select status, start_time from cron.job_run_details r where r.jobid = j.jobid order by start_time desc limit 1) d on true"
+      - name: What the server answered the timers (200 is good)
+        if: always()
+        run: supabase db query --remote --read-only "select status_code, timed_out, created from net._http_response order by created desc limit 5"
+      - name: Backups
+        if: always()
+        run: supabase backups list --remote="$PROJECT"

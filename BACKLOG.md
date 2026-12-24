@@ -15,11 +15,9 @@ The database, the server functions and the app all go live by themselves when a
 pull request is merged into `main` (`.github/workflows/deploy.yml`). The first run also
 applies anything from the end of `schema.sql` that was never pasted in by hand.
 
-Still done by hand:
-
-- **The nudge schedule**, once: `supabase/cron/nudge-stale-requests.sql`, with
-  `<PROJECT_REF>` and `<SERVICE_ROLE_KEY>` filled in. Not committed with the key
-  in it. Check with `select * from cron.job;`
+The hourly reminder to businesses sets itself up too. **Health check** in the
+Actions tab shows whether the database changes, functions and timers are live,
+and which backups exist. It runs after every deploy.
 
 Customer access code: change it by re-running the insert with a new value; open
 the customer side to everyone with

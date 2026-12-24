@@ -178,7 +178,7 @@ Deno.serve(async (req) => {
           error:
             kind === 'deposit'
               ? `A card payment has to be at least ${money(MIN_CHARGE_PENCE / 100)}, and this deposit is ${money(amount)}. Ask ${business.name ?? 'the business'} to request a larger one.`
-              : `A card payment has to be at least ${money(MIN_CHARGE_PENCE / 100)}, and this balance is ${money(amount)}. Ask ${business.name ?? 'the business'} to settle it another way.`,
+              : `A card payment has to be at least ${money(MIN_CHARGE_PENCE / 100)}, and this balance is ${money(amount)}. Contact RockServ and we will sort it out.`,
         },
         409
       );
@@ -211,6 +211,8 @@ Deno.serve(async (req) => {
         const reusable =
           ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(prior.status) &&
           prior.amount === toPence(amount) &&
+          // One opened before payments were card only is replaced, not reused.
+          prior.payment_method_types.join() === 'card' &&
           prior.application_fee_amount === toPence(commission);
         if (reusable && prior.client_secret) {
           return jsonResponse(
@@ -254,14 +256,16 @@ Deno.serve(async (req) => {
         rockserv_business_id: business.id,
         rockserv_customer_id: customerId,
       },
-      automatic_payment_methods: { enabled: true },
+      // Card only. Apple Pay and Google Pay count as cards. Leaving Stripe to
+      // choose would show whatever is switched on in the dashboard.
+      payment_method_types: ['card'],
       },
       {
         // Concurrent identical calls (double tap, two devices) resolve to the
         // same intent at Stripe. The key changes whenever the state we reason
         // from changes (a new attempt row, or a retired intent).
         idempotencyKey: [
-          'job',
+          'job-card',
           requestId,
           kind,
           toPence(amount),

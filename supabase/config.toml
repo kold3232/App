@@ -6,3 +6,8 @@ project_id = "rockserv"
 # and every payment stops being recorded.
 [functions.stripe-webhook]
 verify_jwt = false
+
+# Called by the database's own timer, which has no login either. The function
+# checks the timer's key instead.
+[functions.nudge-stale-requests]
+verify_jwt = false
