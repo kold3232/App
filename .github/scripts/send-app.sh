@@ -18,8 +18,23 @@ for name in EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EXPO_PUBLIC_S
 done
 
 echo "== Whether this can reach the App Store version"
-runtime=$(npx expo-updates runtimeversion:resolve --platform ios | field .runtimeVersion)
-builds=$($EAS build:list --platform ios --channel production --status finished --runtime-version "$runtime" --limit 1 --json --non-interactive | field .length)
+# Expo gives each build a number worked out from the files that shape it, and a
+# phone only takes updates carrying its own number. Two of those files are read
+# byte for byte, and Windows saves them with different line endings, so a build
+# made on a Windows PC has a different number for the very same app. Try the
+# files as they are, then the way Windows saves them.
+app_number() { npx expo-updates runtimeversion:resolve --platform ios | field .runtimeVersion; }
+builds_with() { $EAS build:list --platform ios --channel production --status finished --runtime-version "$1" --limit 1 --json --non-interactive | field .length; }
+runtime=$(app_number)
+builds=$(builds_with "$runtime")
+echo "Built on Mac or Linux: $runtime, $builds build(s)"
+if [ "$builds" = 0 ]; then
+  cp .gitignore .git/info/exclude  # git cannot read the Windows version here
+  sed -i 's/\r*$/\r/' .gitignore eas.json
+  runtime=$(app_number)
+  builds=$(builds_with "$runtime")
+  echo "Built on Windows: $runtime, $builds build(s)"
+fi
 [ "$builds" != 0 ] || stop "This change includes something built into the app itself, such as a new package or permission, so it cannot be sent over the air. It needs a new build and an App Store review: npx eas-cli build --platform ios --profile production --auto-submit"
 
 echo "== What is on phones now"

@@ -55,8 +55,10 @@ for (const file of files) {
     const stop = rest.search(/;\s*\n|\n\s*\n/);
     if (stop >= 0) rest = rest.slice(0, stop);
     for (const s of rest.matchAll(/\.select\(\s*(['"`])([^'"`]*)\1/g)) {
-      if (/[()]/.test(s[2])) continue; // joins are beyond this
-      for (const c of s[2].split(',').map((x) => x.trim()).filter((x) => x && x !== '*')) need(start + s.index, table, c.split(':').pop());
+      // A list of columns kept in a constant and shared between queries.
+      const wanted = s[2].replace(/\$\{(\w+)\}/g, (all, name) => text.match(new RegExp(`const ${name}\\s*=\\s*'([^']*)'`))?.[1] ?? all);
+      if (/[()]/.test(wanted)) continue; // joins are beyond this
+      for (const c of wanted.split(',').map((x) => x.trim()).filter((x) => x && x !== '*')) need(start + s.index, table, c.split(':').pop());
     }
     for (const s of rest.matchAll(/\.(?:eq|neq|in|is|gt|gte|lt|lte|order|like|ilike)\(\s*'(\w+)'/g)) need(start + s.index, table, s[1]);
     for (const s of rest.matchAll(/\.(?:insert|update|upsert)\(\s*\{([^{}]*)\}/g)) {
