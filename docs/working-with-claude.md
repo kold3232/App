@@ -194,23 +194,15 @@ of the two tags. It is a genuine second pair of eyes. **It is not a sign-off.**
 
 ## 6. How a change actually reaches the app
 
-Two things happen in different ways.
+**It goes live by itself when a pull request is merged into `main`**: the
+database, the server functions, then the app. Phones pick it up the second time
+the app is opened. The Actions tab shows it happening.
 
-**The database and server functions go live by themselves** when a pull request
-is merged into `main`. Every pull request is first tested against a throwaway
-copy of the database, and shows a green tick or a red cross. Do not merge on a
-red cross. Comment `@claude the checks failed, please fix them` instead.
+Every pull request is first tested against a throwaway copy of the database and
+shows a green tick or a red cross. Do not merge on a red cross. Comment
+`@claude the checks failed, please fix them` instead.
 
-**The app on people's phones does not.** Somebody sends it, with no App Store
-review, and phones pick it up within a launch or two:
-
-```bash
-git pull origin main
-npx eas-cli update --channel production --platform ios --message "what changed"
-```
-
-`--platform ios` is required. Web bundling breaks on Stripe's card component,
-and without the flag the command fails.
+To undo a change, open its pull request, press **Revert**, and merge that.
 
 **Native changes** (new packages, new permissions) need a full build and Apple
 review. Those are not over-the-air.

@@ -1,22 +1,25 @@
 name: Deploy
 
-# When something under supabase/ is merged into main, this puts it live: the
-# database first, then the server functions that rely on it. The checks run
-# again beforehand, and if they fail nothing is touched.
+# Merging into main puts it live: the database first, then the server functions,
+# then the app on people's phones. The checks run again beforehand, and if they
+# fail nothing is touched.
 #
-# Each migration is all-or-nothing. If one fails, the live database is left
-# exactly as it was before that migration.
+# Needs two repository secrets:
+#   SUPABASE_ACCESS_TOKEN   supabase.com/dashboard/account/tokens
+#   EXPO_TOKEN              expo.dev/settings/access-tokens
 #
-# Needs one repository secret, SUPABASE_ACCESS_TOKEN, made at
-# supabase.com/dashboard/account/tokens
-#
-# The app itself is not sent to phones from here. That is still `eas update`.
+# To undo a change: open its pull request, press Revert, and merge that.
 
 on:
   push:
     branches: [main]
-    paths: ['supabase/**', '.github/workflows/deploy.yml']
+    paths-ignore: ['website/**', 'docs/**', '**.md']
   workflow_dispatch:
+    inputs:
+      send_anyway:
+        description: Send the app even if phones are running work that is not in main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +34,7 @@ jobs:
     uses: ./.github/workflows/check.yml
 
   deploy:
-    name: Put it live
+    name: Database and server functions
     needs: check
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -57,14 +60,31 @@ jobs:
         run: supabase db push --yes --remote
       - name: Server functions
         run: supabase functions deploy --project-ref "$PROJECT"
-      - name: Say what happened
+
+  app:
+    name: App on phones
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      SEND_ANYWAY: ${{ inputs.send_anyway }}
+      MESSAGE: ${{ github.event.head_commit.message || 'Sent by hand from main' }}
+    steps:
+      - name: Make sure the key is there
         run: |
-          {
-            echo "### Live"
-            echo "The database and server functions now match main."
-            echo ""
-            echo "If this change also touched the app, send it to phones with:"
-            echo '```'
-            echo 'npx eas-cli update --channel production --platform ios --message "what changed"'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::The secret EXPO_TOKEN is missing. Add it under Settings > Secrets and variables > Actions, then press Re-run jobs."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --global eas-cli@28.5.0
+      - run: .github/scripts/send-app.sh
+      - run: echo "Sent. Phones pick it up the second time the app is opened." >> "$GITHUB_STEP_SUMMARY"
