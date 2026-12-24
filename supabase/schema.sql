@@ -2437,3 +2437,23 @@ begin
   end if;
   return new;
 end $$;
+
+-- Gib Trades — reviews only for completed jobs
+-- A review must point at the reviewer's own request, for the same listing,
+-- and that job must be completed. Only one review per request. The app
+-- screens already hide the button; this is the backstop for direct API calls.
+drop policy if exists "Customers can create their own reviews" on public.reviews;
+create policy "Customers can create their own reviews"
+  on public.reviews for insert
+  with check (
+    auth.uid() = customer_id
+    and exists (
+      select 1 from public.service_requests r
+      where r.id = reviews.request_id
+        and r.customer_id = auth.uid()
+        and r.listing_id = reviews.listing_id
+        and r.status = 'completed'
+    )
+  );
+
+create unique index if not exists reviews_one_per_request_idx on public.reviews (request_id);

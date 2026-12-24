@@ -1291,6 +1291,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { data: sessionData } = await supabase.auth.getSession();
     const customerId = sessionData.session?.user.id;
     if (!customerId) return;
+    // Only customers whose job was actually completed can review it (also
+    // enforced by the database policy on public.reviews).
+    const { data: req } = await supabase
+      .from('service_requests')
+      .select('status, customer_id')
+      .eq('id', requestId)
+      .single();
+    if (!req || req.customer_id !== customerId || req.status !== 'completed') return;
     const { data, error } = await supabase
       .from('reviews')
       .insert({ request_id: requestId, listing_id: companyId, customer_id: customerId, rating, comment })
