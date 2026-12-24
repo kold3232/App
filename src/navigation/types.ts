@@ -30,9 +30,13 @@ export type EmployeeStackParamList = {
   EmployeeJobs: undefined;
 };
 
+// businessId is set only when an admin opens the editor on someone else's
+// listing; without it the editor works on the signed-in business's own.
+export type ListingEditorParams = { listingId?: string; businessId?: string };
+
 export type CompanyStackParamList = {
   CompanyTabs: undefined;
-  ListingEditor: { listingId?: string } | undefined;
+  ListingEditor: ListingEditorParams | undefined;
   Team: undefined;
   Verification: undefined;
   Payments: undefined;
@@ -49,4 +53,6 @@ export type AdminTabParamList = {
 export type AdminBusinessesStackParamList = {
   BusinessesList: undefined;
   BusinessDetail: { businessId: string };
+  ListingEditor: ListingEditorParams | undefined;
 };
+

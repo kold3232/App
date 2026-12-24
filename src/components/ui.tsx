@@ -90,11 +90,37 @@ export function Card({ children, style }: { children: React.ReactNode; style?: a
 }
 
 export function RatingBadge({ rating, reviewCount }: { rating: number; reviewCount: number }) {
+  // A business with no reviews yet shows "New" instead of a dead "0.0 (0)".
+  if (reviewCount === 0) return <NewBadge />;
   return (
     <View style={styles.ratingRow}>
       <Text style={styles.ratingStar}>★</Text>
       <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
       <Text style={styles.ratingCount}>({reviewCount})</Text>
+    </View>
+  );
+}
+
+// Where a listing is in RockServ's approval: shown to businesses on their own
+// listings and to admins everywhere listings are managed.
+export function ListingStatusPill({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
+  const map = {
+    pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Waiting for approval' },
+    approved: { bg: colors.successBg, fg: colors.success, label: 'Live' },
+    rejected: { bg: colors.dangerBg, fg: colors.danger, label: 'Not approved' },
+  }[status];
+  return (
+    <View style={[styles.statusBadge, { backgroundColor: map.bg, alignSelf: 'flex-start' }]}>
+      <Text style={[styles.statusBadgeText, { color: map.fg }]}>{map.label}</Text>
+    </View>
+  );
+}
+
+// onPhoto: a white pill for sitting on top of a cover photo.
+export function NewBadge({ onPhoto }: { onPhoto?: boolean }) {
+  return (
+    <View style={[styles.newBadge, onPhoto && { backgroundColor: colors.surface, paddingHorizontal: 10, paddingVertical: 4 }]}>
+      <Text style={styles.newBadgeText}>New</Text>
     </View>
   );
 }
@@ -242,6 +268,8 @@ const styles = StyleSheet.create({
   ratingStar: { color: colors.accent, fontSize: 14, marginRight: 3 },
   ratingText: { fontWeight: '700', color: colors.text, fontSize: 13, marginRight: 3 },
   ratingCount: { color: colors.textMuted, fontSize: 12 },
+  newBadge: { backgroundColor: colors.infoBg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  newBadgeText: { color: colors.info, fontWeight: '700', fontSize: 12 },
   statusBadge: {
     paddingVertical: 5,
     paddingHorizontal: 11,

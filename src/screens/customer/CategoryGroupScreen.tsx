@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Card, EmptyState, RatingBadge } from '../../components/ui';
+import { BusinessCard } from '../../components/BusinessCard';
+import { EmptyState } from '../../components/ui';
 import { CATEGORY_GROUPS } from '../../data/categoryGroups';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
@@ -125,33 +126,11 @@ export default function CategoryGroupScreen({ route, navigation }: Props) {
           ) : null
         }
         renderItem={({ item }) => (
-          <Pressable onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id })}>
-            {({ pressed }) => (
-              <Card style={pressed && styles.cardPressed}>
-                <View style={styles.row}>
-                  {item.coverPhotoUrl ? (
-                    <Image source={{ uri: item.coverPhotoUrl }} style={styles.avatar} resizeMode="cover" />
-                  ) : (
-                    <View style={[styles.avatar, styles.avatarFallback, { backgroundColor: item.color }]}>
-                      <Text style={styles.avatarText}>{item.name.charAt(0)}</Text>
-                    </View>
-                  )}
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.companyName}>{item.name}</Text>
-                    <Text style={styles.tagline} numberOfLines={1}>
-                      {item.tagline}
-                    </Text>
-                    <View style={styles.metaRow}>
-                      <RatingBadge rating={item.rating} reviewCount={item.reviewCount} />
-                      <Text style={styles.dot}>·</Text>
-                      <Text style={styles.priceRange}>{item.priceRange}</Text>
-                    </View>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.textFaint} style={styles.chevron} />
-                </View>
-              </Card>
-            )}
-          </Pressable>
+          <BusinessCard
+            company={item}
+            tradeName={liveCategories.find((c) => item.categoryIds.includes(c.id))?.name}
+            onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id })}
+          />
         )}
       />
     </View>
