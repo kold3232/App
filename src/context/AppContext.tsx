@@ -45,6 +45,7 @@ import {
   VerificationStatus,
 } from '../types';
 import { toDisplayName } from '../utils/name';
+import { NOT_SIGNED_IN, saveError } from '../utils/saveError';
 
 const STORAGE_KEYS = {
   mode: '@sortedforyou/mode',
@@ -132,17 +133,17 @@ type AppContextValue = {
   signInAdmin: (email: string, password: string) => Promise<{ error?: string }>;
   logoutAdmin: () => Promise<void>;
   reviews: Review[];
-  addReview: (requestId: string, companyId: string, rating: number, comment: string) => Promise<void>;
+  addReview: (requestId: string, companyId: string, rating: number, comment: string) => Promise<{ error?: string }>;
   messages: ChatMessage[];
-  sendMessage: (requestId: string, sender: ChatMessageSender, text: string) => Promise<void>;
-  sendQuote: (requestId: string, amount: number) => Promise<void>;
-  sendImageMessage: (requestId: string, sender: ChatMessageSender, imageUri: string) => Promise<void>;
-  acceptQuote: (requestId: string, amount: number) => Promise<void>;
+  sendMessage: (requestId: string, sender: ChatMessageSender, text: string) => Promise<{ error?: string }>;
+  sendQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
+  sendImageMessage: (requestId: string, sender: ChatMessageSender, imageUri: string) => Promise<{ error?: string }>;
+  acceptQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
   addRequest: (input: NewServiceRequest) => Promise<string>;
-  updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<void>;
-  completeRequest: (id: string, jobValue: number) => Promise<void>;
-  confirmCompletion: (id: string) => Promise<void>;
+  updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
+  completeRequest: (id: string, jobValue: number) => Promise<{ error?: string }>;
+  confirmCompletion: (id: string) => Promise<{ error?: string }>;
   // In-app payment (Stripe Connect). The business onboards once; after that
   // customers pay through the app and RockServ's commission comes out of the
   // payment rather than being invoiced afterwards.
@@ -1094,11 +1095,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateRequestStatus = useCallback(async (id: string, status: ServiceRequest['status']) => {
     const { error } = await supabase.from('service_requests').update({ status }).eq('id', id);
-    if (!error) {
-      if (status === 'accepted') sendPushForEvent(id, 'request_accepted');
-      if (status === 'declined') sendPushForEvent(id, 'request_declined');
-      setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-    }
+    if (error) return { error: saveError(error) };
+    if (status === 'accepted') sendPushForEvent(id, 'request_accepted');
+    if (status === 'declined') sendPushForEvent(id, 'request_declined');
+    setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+    return {};
   }, []);
 
   const completeRequest = useCallback(async (id: string, jobValue: number) => {
@@ -1107,19 +1108,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .from('service_requests')
       .update({ status: 'completed', job_value: jobValue, commission, customer_confirmed: false })
       .eq('id', id);
-    if (!error) {
-      sendPushForEvent(id, 'job_completed');
-      setRequests((prev) =>
-        prev.map((r) =>
-          r.id === id ? { ...r, status: 'completed' as const, jobValue, commission, customerConfirmed: false } : r
-        )
-      );
-    }
+    if (error) return { error: saveError(error) };
+    sendPushForEvent(id, 'job_completed');
+    setRequests((prev) =>
+      prev.map((r) =>
+        r.id === id ? { ...r, status: 'completed' as const, jobValue, commission, customerConfirmed: false } : r
+      )
+    );
+    return {};
   }, []);
 
   const confirmCompletion = useCallback(async (id: string) => {
     const { error } = await supabase.from('service_requests').update({ customer_confirmed: true }).eq('id', id);
-    if (!error) setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, customerConfirmed: true } : r)));
+    if (error) return { error: saveError(error) };
+    setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, customerConfirmed: true } : r)));
+    return {};
   }, []);
 
   // --- In-app payment (Stripe Connect) --------------------------------------
@@ -1338,26 +1341,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addReview = useCallback(async (requestId: string, companyId: string, rating: number, comment: string) => {
     const { data: sessionData } = await supabase.auth.getSession();
     const customerId = sessionData.session?.user.id;
-    if (!customerId) return;
-    // Only customers whose job was actually completed can review it (also
-    // enforced by the database policy on public.reviews).
-    const { data: req } = await supabase
-      .from('service_requests')
-      .select('status, customer_id')
-      .eq('id', requestId)
-      .single();
-    if (!req || req.customer_id !== customerId || req.status !== 'completed') return;
+    if (!customerId) return { error: NOT_SIGNED_IN };
     const { data, error } = await supabase
       .from('reviews')
       .insert({ request_id: requestId, listing_id: companyId, customer_id: customerId, rating, comment })
       .select()
       .single();
-    if (!error && data) {
-      setReviews((prev) => [
-        ...prev,
-        { id: data.id, requestId: data.request_id, companyId: data.listing_id, rating: data.rating, comment: data.comment ?? '', createdAt: data.created_at },
-      ]);
-    }
+    // One review per job. Reached when an earlier try saved but its answer was
+    // lost on the way back.
+    if (error?.code === '23505') return { error: 'You have already reviewed this job.' };
+    // The database only takes a review from the job's own customer, once it is finished.
+    if (error?.code === '42501') return { error: 'You can leave a review once the business marks the job as finished.' };
+    if (error) return { error: saveError(error) };
+    setReviews((prev) => [
+      ...prev,
+      { id: data.id, requestId: data.request_id, companyId: data.listing_id, rating: data.rating, comment: data.comment ?? '', createdAt: data.created_at },
+    ]);
+    return {};
   }, []);
 
   const sendMessage = useCallback(
@@ -1367,10 +1367,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .insert({ request_id: requestId, sender, kind: 'text', text })
         .select()
         .single();
-      if (!error && data) {
-        sendPushForEvent(requestId, 'new_message');
-        setMessages((prev) => [...prev, mapMessageRow(data)]);
-      }
+      if (error) return { error: saveError(error) };
+      sendPushForEvent(requestId, 'new_message');
+      setMessages((prev) => [...prev, mapMessageRow(data)]);
+      return {};
     },
     [mapMessageRow]
   );
@@ -1382,10 +1382,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .insert({ request_id: requestId, sender: 'business', kind: 'quote', amount })
         .select()
         .single();
-      if (!error && data) {
-        sendPushForEvent(requestId, 'quote_sent');
-        setMessages((prev) => [...prev, mapMessageRow(data)]);
-      }
+      if (error) return { error: saveError(error) };
+      sendPushForEvent(requestId, 'quote_sent');
+      setMessages((prev) => [...prev, mapMessageRow(data)]);
+      return {};
     },
     [mapMessageRow]
   );
@@ -1398,19 +1398,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (requestId: string, sender: ChatMessageSender, imageUri: string) => {
       const { data: sessionData } = await supabase.auth.getSession();
       const userId = sessionData.session?.user.id;
-      if (!userId) return;
+      if (!userId) return { error: NOT_SIGNED_IN };
       const { url, error: uploadError } = await uploadBusinessMedia(
         userId,
         imageUri,
         `chat/${requestId}/${Date.now()}.jpg`
       );
-      if (uploadError || !url) return;
+      if (uploadError || !url) return { error: saveError() };
       const { data, error } = await supabase
         .from('chat_messages')
         .insert({ request_id: requestId, sender, kind: 'image', image_uri: url })
         .select()
         .single();
-      if (!error && data) setMessages((prev) => [...prev, mapMessageRow(data)]);
+      if (error) return { error: saveError(error) };
+      setMessages((prev) => [...prev, mapMessageRow(data)]);
+      return {};
     },
     [mapMessageRow]
   );
@@ -1468,14 +1470,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .from('service_requests')
       .update({ quoted_amount: amount, quote_accepted: true, quote_accepted_at: acceptedAt })
       .eq('id', requestId);
-    if (!error) {
-      sendPushForEvent(requestId, 'quote_accepted');
-      setRequests((prev) =>
-        prev.map((r) =>
-          r.id === requestId ? { ...r, quotedAmount: amount, quoteAccepted: true, quoteAcceptedAt: acceptedAt } : r
-        )
-      );
-    }
+    if (error) return { error: saveError(error) };
+    sendPushForEvent(requestId, 'quote_accepted');
+    setRequests((prev) =>
+      prev.map((r) =>
+        r.id === requestId ? { ...r, quotedAmount: amount, quoteAccepted: true, quoteAcceptedAt: acceptedAt } : r
+      )
+    );
+    return {};
   }, []);
 
   const createListing = useCallback(

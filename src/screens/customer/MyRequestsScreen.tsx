@@ -11,6 +11,7 @@ import { CustomerTabParamList } from '../../navigation/types';
 import { JobPayment, ServiceRequest } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { colorFromId } from '../../utils/color';
+import { notify } from '../../utils/alert';
 import { timeAgo, waitedLongEnoughForAlternative } from '../../utils/waiting';
 
 type MyRequestsRouteProp = RouteProp<CustomerTabParamList, 'MyRequests'>;
@@ -58,6 +59,7 @@ export default function MyRequestsScreen() {
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null);
   const [draftRating, setDraftRating] = useState(0);
   const [draftComment, setDraftComment] = useState('');
+  const [saving, setSaving] = useState(false);
   const [chatRequestId, setChatRequestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [payments, setPayments] = useState<Map<string, JobPayment[]>>(new Map());
@@ -131,10 +133,23 @@ export default function MyRequestsScreen() {
     setDraftComment('');
   }
 
-  function submitReview(requestId: string, companyId: string) {
+  async function submitReview(requestId: string, companyId: string) {
     if (draftRating === 0) return;
-    addReview(requestId, companyId, draftRating, draftComment.trim());
+    setSaving(true);
+    const { error } = await addReview(requestId, companyId, draftRating, draftComment.trim());
+    setSaving(false);
+    if (error) {
+      notify('Review not saved', error);
+      return;
+    }
     setActiveReviewId(null);
+  }
+
+  async function handleConfirm(requestId: string) {
+    setSaving(true);
+    const { error } = await confirmCompletion(requestId);
+    setSaving(false);
+    if (error) notify('Not confirmed', error);
   }
 
   /**
@@ -322,7 +337,7 @@ export default function MyRequestsScreen() {
                       <Button
                         title="Submit"
                         onPress={() => submitReview(item.id, item.companyId)}
-                        disabled={draftRating === 0}
+                        disabled={draftRating === 0 || saving}
                       />
                     </View>
                     <View style={{ flex: 1 }}>
@@ -341,9 +356,10 @@ export default function MyRequestsScreen() {
                     <View style={{ flex: 1 }}>
                       <Button
                         title={action.label}
+                        disabled={saving && action.kind === 'confirm'}
                         onPress={() => {
                           if (action.kind === 'rate') openReview(item.id);
-                          else if (action.kind === 'confirm') confirmCompletion(item.id);
+                          else if (action.kind === 'confirm') handleConfirm(item.id);
                           else setChatRequestId(item.id);
                         }}
                       />
