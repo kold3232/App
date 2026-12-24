@@ -59,7 +59,7 @@ jobs:
       - name: Database
         run: supabase db push --yes --remote
       - name: Server functions
-        run: supabase functions deploy --project-ref "$PROJECT"
+        run: supabase functions deploy --yes --remote="$PROJECT"
 
   app:
     name: App on phones
