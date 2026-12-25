@@ -125,11 +125,12 @@ export function NewBadge({ onPhoto }: { onPhoto?: boolean }) {
   );
 }
 
-export function StatusBadge({ status }: { status: 'pending' | 'accepted' | 'declined' | 'completed' }) {
+export function StatusBadge({ status }: { status: 'pending' | 'accepted' | 'declined' | 'completed' | 'cancelled' }) {
   const map = {
     pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Pending' },
     accepted: { bg: colors.infoBg, fg: colors.info, label: 'Accepted' },
     declined: { bg: colors.dangerBg, fg: colors.danger, label: 'Declined' },
+    cancelled: { bg: colors.dangerBg, fg: colors.danger, label: 'Cancelled' },
     completed: { bg: colors.successBg, fg: colors.success, label: 'Completed' },
   }[status];
   return (

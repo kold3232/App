@@ -142,6 +142,26 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     return;
   }
 
+  // Paid in the moment the business was cancelling. The job is not happening,
+  // so the money goes straight back.
+  const { data: job, error: jobError } = await admin
+    .from('service_requests')
+    .select('cancelled_at')
+    .eq('id', payment.request_id)
+    .maybeSingle();
+  if (jobError) throw jobError;
+  if (job?.cancelled_at) {
+    await stripe.refunds.create(
+      { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
+      { idempotencyKey: `refund:${payment.id}` }
+    );
+    await admin
+      .from('job_payments')
+      .update({ status: 'refunded', refunded_at: new Date().toISOString() })
+      .eq('id', payment.id);
+    return;
+  }
+
   // The balance being paid settles the platform's commission on that job too:
   // it was taken as an application fee out of this very charge, so there is
   // nothing left to collect.

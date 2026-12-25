@@ -24,6 +24,7 @@ type JobEvent =
   | 'time_confirmed'
   | 'job_assigned'
   | 'job_completed'
+  | 'job_cancelled'
   | 'deposit_requested'
   | 'deposit_paid'
   | 'job_paid';
@@ -267,6 +268,22 @@ Deno.serve(async (req) => {
         title = 'Job marked complete';
         body = `${listingName} marked ${caseLabel} as done. Confirm it in the app.`;
         break;
+      case 'job_cancelled': {
+        const { data: refunded } = await admin
+          .from('job_payments')
+          .select('amount')
+          .eq('request_id', requestId)
+          .eq('kind', 'deposit')
+          .eq('status', 'refunded')
+          .limit(1);
+        const deposit = refunded?.[0]?.amount;
+        recipientId = customerId;
+        title = 'Booking cancelled';
+        body = deposit
+          ? `${listingName} had to cancel ${caseLabel}. Your £${Number(deposit).toFixed(2)} deposit is being refunded in full.`
+          : `${listingName} had to cancel ${caseLabel}.`;
+        break;
+      }
       case 'deposit_requested':
         recipientId = customerId;
         title = 'Deposit requested';
@@ -298,6 +315,10 @@ Deno.serve(async (req) => {
     // deleted customer leaves no one to tell.
     if (recipientId && recipientId !== callerId) {
       recipients.push({ userId: recipientId, title, body });
+    }
+    // Whoever was being sent to do it needs to know not to go.
+    if (event === 'job_cancelled' && employeeUserId && employeeUserId !== callerId) {
+      recipients.push({ userId: employeeUserId, title: 'Job cancelled', body: `${caseLabel} is cancelled. You don't need to go.` });
     }
     adminIds
       .filter((id) => id !== callerId)

@@ -28,7 +28,7 @@ export default function EmployeeJobsScreen() {
     const sorted = [...requests].sort(
       (a, b) => new Date(b.assignedAt ?? b.createdAt).getTime() - new Date(a.assignedAt ?? a.createdAt).getTime()
     );
-    if (filter === 'open') return sorted.filter((r) => !r.employeeDone && r.status !== 'completed');
+    if (filter === 'open') return sorted.filter((r) => !r.employeeDone && r.status !== 'completed' && r.status !== 'declined');
     if (filter === 'done') return sorted.filter((r) => r.employeeDone || r.status === 'completed');
     return sorted;
   }, [requests, filter]);
@@ -97,7 +97,9 @@ export default function EmployeeJobsScreen() {
             <Card>
               <View style={styles.row}>
                 <Text style={styles.jobTitle}>Case #{item.caseNumber}</Text>
-                {item.status === 'completed' ? (
+                {item.status === 'declined' ? (
+                  <Text style={styles.closedChip}>Cancelled</Text>
+                ) : item.status === 'completed' ? (
                   <Text style={styles.closedChip}>Closed by manager</Text>
                 ) : item.employeeDone ? (
                   <Text style={styles.doneChip}>Marked done</Text>
@@ -136,7 +138,7 @@ export default function EmployeeJobsScreen() {
                     <Button title="Open in Maps" variant="outline" onPress={() => Linking.openURL(mapUrl)} />
                   </View>
                 ) : null}
-                {item.status !== 'completed' && (
+                {item.status !== 'completed' && item.status !== 'declined' && (
                   <View style={{ flex: 1 }}>
                     <Button
                       title={item.employeeDone ? 'Undo done' : 'Mark done'}
