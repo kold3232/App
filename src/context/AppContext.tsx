@@ -138,7 +138,6 @@ type AppContextValue = {
   sendMessage: (requestId: string, sender: ChatMessageSender, text: string) => Promise<{ error?: string }>;
   sendQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
   sendImageMessage: (requestId: string, sender: ChatMessageSender, imageUri: string) => Promise<{ error?: string }>;
-  acceptQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
   addRequest: (input: NewServiceRequest) => Promise<string>;
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
@@ -151,12 +150,12 @@ type AppContextValue = {
   paymentAccount: PaymentAccountStatus;
   startPaymentSetup: () => Promise<{ error?: string }>;
   refreshPaymentAccount: () => Promise<void>;
-  requestDeposit: (requestId: string, amount: number) => Promise<{ error?: string }>;
   cancelDepositRequest: (requestId: string) => Promise<{ error?: string }>;
   fetchJobPayments: (requestId: string) => Promise<JobPayment[]>;
   fetchPaymentsFor: (requestIds: string[]) => Promise<Map<string, JobPayment[]>>;
   openPayoutsDashboard: () => Promise<{ error?: string }>;
-  payForJob: (requestId: string, kind: 'deposit' | 'final') => Promise<{ error?: string; cancelled?: boolean }>;
+  // Paying a quote is what accepts it.
+  payForJob: (requestId: string, what: 'deposit' | 'final' | { quoteId: string }) => Promise<{ error?: string; cancelled?: boolean }>;
   refundJobPayment: (paymentId: string) => Promise<{ error?: string }>;
   myListings: CompanyProfile[];
   refreshMyListings: () => Promise<void>;
@@ -717,6 +716,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       quotedAmount: row.quoted_amount ?? undefined,
       quoteAccepted: !!row.quote_accepted,
       quoteAcceptedAt: row.quote_accepted_at ?? undefined,
+      paidAmount: row.paid_amount ?? undefined,
       scheduledFor: row.scheduled_for ?? undefined,
       assignedEmployeeId: row.assigned_employee_id ?? undefined,
       assignmentNotes: row.assignment_notes ?? '',
@@ -1106,15 +1106,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const completeRequest = useCallback(async (id: string, jobValue: number) => {
     const commission = Math.round(jobValue * COMMISSION_RATE(jobValue) * 100) / 100;
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('service_requests')
       .update({ status: 'completed', job_value: jobValue, commission, customer_confirmed: false })
-      .eq('id', id);
+      .eq('id', id)
+      .select('job_value, commission')
+      .single();
     if (error) return { error: saveError(error) };
     sendPushForEvent(id, 'job_completed');
     setRequests((prev) =>
       prev.map((r) =>
-        r.id === id ? { ...r, status: 'completed' as const, jobValue, commission, customerConfirmed: false } : r
+        r.id === id
+          ? {
+              ...r,
+              status: 'completed' as const,
+              // On a job already paid for, the database fills in what was paid.
+              jobValue: data.job_value ?? jobValue,
+              commission: data.commission ?? commission,
+              customerConfirmed: false,
+            }
+          : r
       )
     );
     return {};
@@ -1180,26 +1191,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return {};
   }, []);
 
-  const requestDeposit = useCallback(
-    async (requestId: string, amount: number): Promise<{ error?: string }> => {
-      const { error } = await supabase
-        .from('service_requests')
-        .update({ deposit_amount: amount, deposit_requested_at: new Date().toISOString() })
-        .eq('id', requestId);
-      // The database enforces the bounds — more than nothing, no more than the
-      // job, and frozen once paid — so its message is the useful one.
-      if (error) return { error: error.message };
-      setRequests((prev) =>
-        prev.map((r) =>
-          r.id === requestId ? { ...r, depositAmount: amount, depositRequestedAt: new Date().toISOString() } : r
-        )
-      );
-      void sendPushForEvent(requestId, 'deposit_requested');
-      return {};
-    },
-    []
-  );
-
   const cancelDepositRequest = useCallback(async (requestId: string): Promise<{ error?: string }> => {
     const { error } = await supabase
       .from('service_requests')
@@ -1242,13 +1233,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     for (let i = 0; i < requestIds.length; i += 200) {
       const { data } = await supabase
         .from('job_payments')
-        .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at')
+        .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at, quote_id')
         .in('request_id', requestIds.slice(i, i + 200));
       (data ?? []).forEach((row: any) => {
         const payment: JobPayment = {
           id: row.id,
           requestId: row.request_id,
           kind: row.kind,
+          quoteId: row.quote_id ?? undefined,
           amount: Number(row.amount),
           commission: Number(row.commission),
           status: row.status,
@@ -1265,7 +1257,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const fetchJobPayments = useCallback(async (requestId: string): Promise<JobPayment[]> => {
     const { data, error } = await supabase
       .from('job_payments')
-      .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at')
+      .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at, quote_id')
       .eq('request_id', requestId)
       .order('created_at', { ascending: true });
     if (error || !data) return [];
@@ -1273,6 +1265,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: row.id,
       requestId: row.request_id,
       kind: row.kind,
+      quoteId: row.quote_id ?? undefined,
       amount: Number(row.amount),
       commission: Number(row.commission),
       status: row.status,
@@ -1283,12 +1276,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const payForJob = useCallback(
-    async (requestId: string, kind: 'deposit' | 'final'): Promise<{ error?: string; cancelled?: boolean }> => {
+    async (
+      requestId: string,
+      what: 'deposit' | 'final' | { quoteId: string }
+    ): Promise<{ error?: string; cancelled?: boolean }> => {
       const { data, error } = await supabase.functions.invoke<{
         clientSecret: string;
         amount: number;
         businessName: string;
-      }>('create-job-payment', { body: { requestId, kind } });
+      }>('create-job-payment', { body: typeof what === 'string' ? { requestId, kind: what } : { requestId, kind: 'quote', ...what },
+      });
       if (error) return { error: await edgeFunctionError(error, 'Could not start the payment.') };
       if (!data?.clientSecret) return { error: 'Could not start the payment.' };
 
@@ -1317,9 +1314,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // The sheet succeeding means the card was accepted, not that the row is
       // updated — the webhook does that. Refreshing here is what makes the
       // screen catch up, and it is safe if the webhook has not landed yet
-      // because the job simply still reads as unpaid.
+      // because the job simply still reads as unpaid. The webhook tells the
+      // business too.
       await refreshRequests();
-      void sendPushForEvent(requestId, kind === 'deposit' ? 'deposit_paid' : 'job_paid');
       return {};
     },
     [initPaymentSheet, presentPaymentSheet, refreshRequests]
@@ -1476,26 +1473,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     []
   );
-
-  // This is the moment the business earns the customer's contact details: the
-  // RLS policy on service_request_contacts keys off quote_accepted, so setting
-  // it here is what unlocks them. The business picks them up on its next
-  // refresh — the dashboard refreshes on focus.
-  const acceptQuote = useCallback(async (requestId: string, amount: number) => {
-    const acceptedAt = new Date().toISOString();
-    const { error } = await supabase
-      .from('service_requests')
-      .update({ quoted_amount: amount, quote_accepted: true, quote_accepted_at: acceptedAt })
-      .eq('id', requestId);
-    if (error) return { error: saveError(error) };
-    sendPushForEvent(requestId, 'quote_accepted');
-    setRequests((prev) =>
-      prev.map((r) =>
-        r.id === requestId ? { ...r, quotedAmount: amount, quoteAccepted: true, quoteAcceptedAt: acceptedAt } : r
-      )
-    );
-    return {};
-  }, []);
 
   const createListing = useCallback(
     async (profile: Omit<CompanyProfile, 'id'>) => {
@@ -2555,7 +2532,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendMessage,
       sendQuote,
       sendImageMessage,
-      acceptQuote,
       requests,
       addRequest,
       updateRequestStatus,
@@ -2565,7 +2541,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,
-      requestDeposit,
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,
@@ -2679,7 +2654,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendMessage,
       sendQuote,
       sendImageMessage,
-      acceptQuote,
       requests,
       addRequest,
       updateRequestStatus,
@@ -2689,7 +2663,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,
-      requestDeposit,
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,

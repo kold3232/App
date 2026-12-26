@@ -91,7 +91,7 @@ export default function EarningsScreen() {
         let awaiting = 0;
         let state: Line['state'] = 'none';
 
-        if (request.status === 'completed' && request.jobValue != null && !balancePaid) {
+        if (request.status === 'completed' && request.jobValue != null && !balancePaid && request.paidAmount == null) {
           // The job is done and the balance has not been paid. What is left of
           // the job value, less whatever the deposit already covered, is still
           // owed — and the business keeps all of it bar the remaining

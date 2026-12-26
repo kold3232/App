@@ -8,6 +8,7 @@
 // instead.
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { sendExpoPush } from '../_shared/expoPush.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   apiVersion: '2024-06-20',
@@ -90,91 +91,101 @@ async function markPaymentStatus(session: Stripe.Checkout.Session, status: 'expi
 // This, not the app, is what marks a job payment as taken. The client saying
 // "the sheet said it worked" is not evidence that money moved.
 
+async function giveBack(intent: Stripe.PaymentIntent, key: string) {
+  await stripe.refunds.create(
+    { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
+    { idempotencyKey: key }
+  );
+}
+
 async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
   const admin = adminClient();
 
-  const { data: payment, error: lookupError } = await admin
-    .from('job_payments')
-    .select('id, request_id, kind, status')
-    .eq('stripe_payment_intent_id', intent.id)
-    .maybeSingle();
-  // Not being able to look is not the same as not finding it. Without this, a
-  // moment's trouble reaching the database would refund a genuine payment.
-  // Throwing makes Stripe send the event again.
-  if (lookupError) throw lookupError;
-  if (!payment) {
-    console.error('No matching job_payments row for payment intent', intent.id);
-    // A RockServ job charge that no row points at is an orphan — an older
-    // intent superseded by a newer one. The customer has been charged for
-    // nothing we can attach it to, so return it.
-    if (intent.metadata?.rockserv_request_id) {
-      await stripe.refunds.create(
-        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-        { idempotencyKey: `orphan-refund:${intent.id}` }
-      );
-    }
-    return;
-  }
-  if (payment.status === 'paid') return; // Stripe retries — second time is a no-op.
+  // The database records the payment and accepts the quote in one go. Not being
+  // able to ask is not the same as being told no: throwing makes Stripe send the
+  // event again, where carrying on could refund a genuine payment.
+  const { data: settled, error } = await admin.rpc('settle_job_payment', { p_intent: intent.id });
+  if (error) throw error;
 
-  const { error: paidError } = await admin
-    .from('job_payments')
-    .update({ status: 'paid', paid_at: new Date().toISOString() })
-    .eq('id', payment.id);
-  // 23505 is the one-paid-per-kind index saying no. Anything else is a fault
-  // on our side, so let Stripe try again rather than give the money back.
-  if (paidError && paidError.code !== '23505') throw paidError;
-  if (paidError) {
-    // The one-paid-per-kind index rejected it: this job payment was already
-    // settled by another intent, so this charge is a duplicate. Give it back
-    // in full, including the application fee, rather than keep the money.
-    console.error('Duplicate job payment, refunding', intent.id, paidError.message);
-    try {
-      await stripe.refunds.create(
-        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-        { idempotencyKey: `dup-refund:${intent.id}` }
-      );
-    } catch (err) {
-      console.error('Could not refund duplicate payment', intent.id, err);
-      // Non-2xx makes Stripe retry the event instead of losing the duplicate.
-      throw err;
-    }
-    return;
+  switch (settled.outcome) {
+    case 'paid':
+      await tellBusiness(admin, settled);
+      return;
+    case 'missing':
+      console.error('No matching job_payments row for payment intent', intent.id);
+      // A RockServ job charge that no row points at is an orphan — an older
+      // intent superseded by a newer one. The customer has been charged for
+      // nothing we can attach it to, so return it.
+      if (intent.metadata?.rockserv_request_id) await giveBack(intent, `orphan-refund:${intent.id}`);
+      return;
+    case 'duplicate':
+      // Already settled by another charge, so give this one back in full,
+      // including the application fee, rather than keep the money.
+      console.error('Duplicate job payment, refunding', intent.id);
+      await giveBack(intent, `dup-refund:${intent.id}`);
+      break;
+    case 'off':
+      // Paid in the moment the business was declining, cancelling or finishing.
+      await giveBack(intent, `refund:${settled.payment_id}`);
+      break;
+    default:
+      return; // Stripe sends things more than once.
   }
+  const { error: refundError } = await admin.rpc('record_job_refund', { p_payment: settled.payment_id });
+  if (refundError) throw refundError;
+}
 
-  // Paid in the moment the business was cancelling. The job is not happening,
-  // so the money goes straight back.
-  const { data: job, error: jobError } = await admin
-    .from('service_requests')
-    .select('cancelled_at')
-    .eq('id', payment.request_id)
-    .maybeSingle();
-  if (jobError) throw jobError;
-  if (job?.cancelled_at) {
-    await stripe.refunds.create(
-      { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-      { idempotencyKey: `refund:${payment.id}` }
-    );
-    await admin
-      .from('job_payments')
-      .update({ status: 'refunded', refunded_at: new Date().toISOString() })
-      .eq('id', payment.id);
-    return;
-  }
+const money = (n: number) => `£${Number(n).toFixed(2)}`;
 
-  // The balance being paid settles the platform's commission on that job too:
-  // it was taken as an application fee out of this very charge, so there is
-  // nothing left to collect.
-  if (payment.kind === 'final') {
-    await admin.from('service_requests').update({ commission_paid: true }).eq('id', payment.request_id);
-  }
-  // A paid deposit unblocks the work. Recorded on the job so every screen that
-  // has to decide whether it can proceed can read it without a second query.
-  if (payment.kind === 'deposit') {
-    await admin
+// Told from here because this is where the money is known to have arrived. A
+// message from the customer's phone would only be the phone's word for it.
+async function tellBusiness(
+  admin: ReturnType<typeof adminClient>,
+  paid: { request_id: string; kind: string; amount: number; quote: boolean }
+) {
+  try {
+    const { data: job } = await admin
       .from('service_requests')
-      .update({ deposit_paid_at: new Date().toISOString() })
-      .eq('id', payment.request_id);
+      .select('case_number, listing_id, customer_display_name')
+      .eq('id', paid.request_id)
+      .maybeSingle();
+    const { data: listing } = await admin
+      .from('business_listings')
+      .select('business_id, name')
+      .eq('id', job?.listing_id)
+      .maybeSingle();
+    if (!job || !listing) return;
+
+    const who = job.customer_display_name || 'A customer';
+    const caseLabel = `Case #${job.case_number}`;
+    const [title, body] = !paid.quote
+      ? paid.kind === 'deposit'
+        ? ['Deposit paid', `${who} paid the ${money(paid.amount)} deposit on ${caseLabel}.`]
+        : ['Job paid', `${who} paid for ${caseLabel}. Your share is on its way to your account.`]
+      : paid.kind === 'extra'
+        ? ['Payment accepted', `${who} paid ${money(paid.amount)} for the extra work on ${caseLabel}.`]
+        : ['Payment accepted', `${who} paid ${money(paid.amount)} for ${caseLabel}. You can see their contact details and book it in.`];
+
+    const { data: adminRows } = await admin.from('admins').select('id');
+    const admins = (adminRows ?? []).map((a) => a.id).filter((id) => id !== listing.business_id);
+    const { data: tokens } = await admin
+      .from('push_tokens')
+      .select('token, user_id')
+      .in('user_id', [listing.business_id, ...admins]);
+    const event = paid.quote ? 'quote_accepted' : paid.kind === 'deposit' ? 'deposit_paid' : 'job_paid';
+    await sendExpoPush(
+      admin,
+      (tokens ?? []).map((t) => ({
+        token: t.token,
+        ...(t.user_id === listing.business_id
+          ? { title, body }
+          : { title: 'RockServ activity', body: `${who} ↔ ${listing.name} · ${caseLabel}: ${title.toLowerCase()}` }),
+        data: { requestId: paid.request_id, event },
+      }))
+    );
+  } catch (err) {
+    // The payment is recorded. Failing here would only make Stripe resend it.
+    console.error('Could not tell the business about a payment', err);
   }
 }
 
@@ -199,19 +210,8 @@ async function markJobPaymentRefunded(charge: Stripe.Charge) {
     .maybeSingle();
   if (!payment || payment.status === 'refunded') return;
 
-  await admin
-    .from('job_payments')
-    .update({ status: 'refunded', refunded_at: new Date().toISOString() })
-    .eq('id', payment.id);
-
-  // The commission went back with it, so the job owes it again.
-  if (payment.kind === 'final') {
-    await admin.from('service_requests').update({ commission_paid: false }).eq('id', payment.request_id);
-  }
-  // A refunded deposit is an unpaid deposit: the work is blocked again.
-  if (payment.kind === 'deposit') {
-    await admin.from('service_requests').update({ deposit_paid_at: null }).eq('id', payment.request_id);
-  }
+  const { error } = await admin.rpc('record_job_refund', { p_payment: payment.id });
+  if (error) throw error;
 }
 
 // Stripe is the authority on whether a business is cleared to be paid, so the

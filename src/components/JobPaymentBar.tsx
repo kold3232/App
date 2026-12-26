@@ -1,11 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { ChatMessageSender, JobPayment, ServiceRequest } from '../types';
-import { colors, radius, spacing } from '../theme';
+import { colors, spacing } from '../theme';
 import { confirmAction, notify } from '../utils/alert';
-import { MIN_CARD_PAYMENT, tooSmallToCharge } from '../utils/money';
 import { Button } from './ui';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
@@ -13,13 +12,14 @@ const money = (n: number) => `£${n.toFixed(2)}`;
 /**
  * The money end of a job, for whichever side is looking at it.
  *
- * A customer sees what there is to pay and pays it. A business asks for a
- * deposit, sees what has landed, and can hand it back. Both read the same
+ * Most jobs are paid for in the chat, when the quote is accepted, and all this
+ * does is say so. Older jobs and instant bookings are paid for here once they
+ * are finished. A business can hand a payment back. Both read the same
  * rows — job_payments is written only by the edge functions, so what is shown
  * here is what Stripe actually confirmed, never what the app hoped happened.
  *
  * Deliberately quiet when there is nothing to do: a job with no quote, no
- * deposit and no completion renders nothing at all.
+ * payment and no completion renders nothing at all.
  */
 export function JobPaymentBar({
   request,
@@ -33,7 +33,6 @@ export function JobPaymentBar({
   const {
     fetchJobPayments,
     payForJob,
-    requestDeposit,
     cancelDepositRequest,
     refundJobPayment,
     paymentAccount,
@@ -41,8 +40,6 @@ export function JobPaymentBar({
 
   const [payments, setPayments] = useState<JobPayment[]>([]);
   const [busy, setBusy] = useState(false);
-  const [showDepositForm, setShowDepositForm] = useState(false);
-  const [depositInput, setDepositInput] = useState('');
 
   const load = useCallback(async () => {
     setPayments(await fetchJobPayments(request.id));
@@ -50,15 +47,18 @@ export function JobPaymentBar({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, request.paidAmount]);
 
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
-  const refundedDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'refunded');
+  const paidExtras = payments.filter((p) => p.kind === 'extra' && p.status === 'paid');
+  const refunded = payments.filter((p) => p.status === 'refunded').reduce((sum, p) => sum + p.amount, 0);
+  const paidUpFront = request.paidAmount != null;
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
-  const balanceDue = request.jobValue ? Math.max(0, request.jobValue - (paidDeposit?.amount ?? 0)) : 0;
+  // A job paid for up front and then refunded is not owed again.
+  const balanceDue = request.jobValue && !paidUpFront ? Math.max(0, request.jobValue - (paidDeposit?.amount ?? 0)) : 0;
 
   async function handlePay(kind: 'deposit' | 'final') {
     setBusy(true);
@@ -76,27 +76,6 @@ export function JobPaymentBar({
         ? 'Your deposit has been sent. It comes off the final bill.'
         : 'Thanks — the job is paid in full.'
     );
-  }
-
-  async function handleRequestDeposit() {
-    const amount = parseFloat(depositInput);
-    if (!amount || amount <= 0) {
-      notify('Enter an amount', 'Type how much deposit you need before the job starts.');
-      return;
-    }
-    if (amount < MIN_CARD_PAYMENT) {
-      notify('Too small to charge', tooSmallToCharge('a deposit'));
-      return;
-    }
-    setBusy(true);
-    const { error } = await requestDeposit(request.id, amount);
-    setBusy(false);
-    if (error) {
-      notify('Could not request that', error);
-      return;
-    }
-    setShowDepositForm(false);
-    setDepositInput('');
   }
 
   function handleRefund(payment: JobPayment) {
@@ -119,10 +98,10 @@ export function JobPaymentBar({
 
   // Nothing more to pay or ask for once a job is off.
   if (request.status === 'declined') {
-    if (!refundedDeposit) return null;
+    if (refunded === 0) return null;
     return (
       <View style={styles.bar}>
-        <Row icon="return-down-back-outline" tone="info" label={`${money(refundedDeposit.amount)} deposit refunded in full`} />
+        <Row icon="return-down-back-outline" tone="info" label={`${money(refunded)} refunded in full`} />
       </View>
     );
   }
@@ -144,7 +123,16 @@ export function JobPaymentBar({
             detail={paidFinal ? undefined : `Comes off the ${money(total)} total.`}
           />
         )}
-        {paidFinal && <Row icon="checkmark-circle" tone="good" label="Paid in full" />}
+        {paidUpFront && request.status !== 'completed' && paidFinal ? (
+          <Row
+            icon="checkmark-circle"
+            tone="good"
+            label={`Paid — ${money(request.paidAmount ?? 0)}`}
+            detail="There is nothing more to pay unless you accept a quote for extra work."
+          />
+        ) : paidFinal ? (
+          <Row icon="checkmark-circle" tone="good" label="Paid in full" />
+        ) : null}
 
         {canPayDeposit && !readOnly && (
           <>
@@ -188,11 +176,9 @@ export function JobPaymentBar({
   // --- Business ------------------------------------------------------------
   if (readOnly) return null;
 
-  // Nothing below is any use to a business that cannot yet be paid, and
-  // saying so here is more useful than letting them ask for a deposit that
-  // would fail at the card sheet.
+  // Nobody can accept a quote from a business that cannot yet be paid, so say
+  // so before they wonder why.
   if (!paymentAccount.chargesEnabled) {
-    if (!request.quoteAccepted) return null;
     return (
       <View style={styles.bar}>
         <Row
@@ -220,12 +206,32 @@ export function JobPaymentBar({
       )}
       {paidFinal && (
         <View style={styles.paidRow}>
-          <Row icon="checkmark-circle" tone="good" label={`Paid in full — ${money(paidFinal.amount)}`} />
-          <Pressable onPress={() => handleRefund(paidFinal)} disabled={busy} hitSlop={8}>
+          <Row
+            icon="checkmark-circle"
+            tone="good"
+            label={paidUpFront ? `Payment accepted — ${money(paidFinal.amount)}` : `Paid in full — ${money(paidFinal.amount)}`}
+            detail={
+              paidUpFront && request.status !== 'completed'
+                ? 'This is the price of the job. For extra work, send a new quote before you finish.'
+                : undefined
+            }
+          />
+          {/* Before the job is done, giving the money back means cancelling. */}
+          {(!paidUpFront || request.status === 'completed') && (
+            <Pressable onPress={() => handleRefund(paidFinal)} disabled={busy} hitSlop={8}>
+              <Text style={styles.refundLink}>Refund</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+      {paidExtras.map((extra) => (
+        <View style={styles.paidRow} key={extra.id}>
+          <Row icon="checkmark-circle" tone="good" label={`Extra work paid — ${money(extra.amount)}`} />
+          <Pressable onPress={() => handleRefund(extra)} disabled={busy} hitSlop={8}>
             <Text style={styles.refundLink}>Refund</Text>
           </Pressable>
         </View>
-      )}
+      ))}
 
       {!paidDeposit && depositDue > 0 && (
         <View style={styles.paidRow}>
@@ -241,36 +247,7 @@ export function JobPaymentBar({
         </View>
       )}
 
-      {!paidDeposit && depositDue === 0 && request.quoteAccepted && request.status !== 'completed' && (
-        showDepositForm ? (
-          <View>
-            <TextInput
-              style={styles.input}
-              value={depositInput}
-              onChangeText={setDepositInput}
-              placeholder={`Deposit amount (£) — job is ${money(total)}`}
-              placeholderTextColor={colors.textFaint}
-              selectionColor={colors.primary}
-              keyboardType="decimal-pad"
-            />
-            <View style={styles.formActions}>
-              <View style={{ flex: 1 }}>
-                <Button title="Ask for it" onPress={handleRequestDeposit} loading={busy} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Cancel" variant="secondary" onPress={() => setShowDepositForm(false)} />
-              </View>
-            </View>
-          </View>
-        ) : (
-          <Pressable style={styles.toggle} onPress={() => setShowDepositForm(true)}>
-            <Ionicons name="shield-outline" size={16} color={colors.primary} />
-            <Text style={styles.toggleText}>Ask for a deposit</Text>
-          </Pressable>
-        )
-      )}
-
-      {request.status === 'completed' && !paidFinal && (
+      {request.status === 'completed' && !paidFinal && !paidUpFront && (
         <Row
           icon="hourglass-outline"
           tone="info"
@@ -320,17 +297,4 @@ const styles = StyleSheet.create({
   rowDetail: { fontSize: 12, color: colors.textMuted, marginTop: 2, lineHeight: 17 },
   paidRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   refundLink: { fontSize: 12, fontWeight: '700', color: colors.textFaint, textDecorationLine: 'underline' },
-  toggle: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: spacing.xs },
-  toggleText: { fontSize: 13, fontWeight: '700', color: colors.primary },
-  input: {
-    fontSize: 15,
-    color: colors.text,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceAlt,
-  },
-  formActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
 });

@@ -22,8 +22,10 @@ select test.ok('the business can quote in the chat', exists (select 1 from publi
 select test.ok('which counts as a reply', (select first_business_reply_at is not null from public.service_requests where id = 'f0000000-0000-0000-0000-000000000001'));
 
 select test.login('ben');
-update public.service_requests set quoted_amount = 85, quote_accepted = true, quote_accepted_at = now() where id = 'f0000000-0000-0000-0000-000000000001';
-select test.ok('the customer can accept the quote', (select quote_accepted and quoted_amount = 85 from public.service_requests where id = 'f0000000-0000-0000-0000-000000000001'));
+select test.server();
+select test.pay_quote('f0000000-0000-0000-0000-000000000001');
+select test.login('ben');
+select test.ok('paying the quote accepts it', (select quote_accepted and quoted_amount = 85 from public.service_requests where id = 'f0000000-0000-0000-0000-000000000001'));
 
 select test.login('plumber');
 select test.ok('which unlocks the phone number and address', exists (select 1 from public.service_request_contacts where request_id = 'f0000000-0000-0000-0000-000000000001'));

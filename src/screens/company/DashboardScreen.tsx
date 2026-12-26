@@ -53,6 +53,11 @@ function awaitingDeposit(r: ServiceRequest): boolean {
   return !!r.depositAmount && r.depositAmount > 0 && !r.depositPaidAt && r.status !== 'completed' && r.status !== 'declined';
 }
 
+/** Accepted by the business, but the customer has not taken up a quote and paid. */
+function awaitingPayment(r: ServiceRequest): boolean {
+  return r.type === 'quote' && r.status === 'accepted' && !r.quoteAccepted;
+}
+
 export default function DashboardScreen() {
   const {
     requests: allRequests,
@@ -104,9 +109,26 @@ export default function DashboardScreen() {
   );
   const chatRequest = requests.find((r) => r.id === chatRequestId) ?? null;
 
-  function startCompleting(id: string, quotedAmount?: number) {
-    setCompletingId(id);
-    setJobValueInput(quotedAmount ? String(quotedAmount) : '');
+  function startCompleting(r: ServiceRequest) {
+    // Already paid for, so there is no figure to ask for.
+    if (r.paidAmount != null) {
+      const paid = r.paidAmount;
+      confirmAction(
+        'Finish this job?',
+        `The customer has already paid ${money(paid)}. If there was extra work, send a quote for it and wait for them to pay before you finish.`,
+        'Finish job',
+        async () => {
+          setSaving(true);
+          const { error } = await completeRequest(r.id, paid);
+          setSaving(false);
+          if (error) notify('Job not finished', error);
+        },
+        'Not yet'
+      );
+      return;
+    }
+    setCompletingId(r.id);
+    setJobValueInput(r.quotedAmount ? String(r.quotedAmount) : '');
   }
 
   async function confirmCompleting(id: string) {
@@ -135,7 +157,9 @@ export default function DashboardScreen() {
     const name = r.contact?.companyName ?? r.customerName;
     confirmAction(
       'Cancel this job?',
-      r.depositPaidAt && r.depositAmount
+      r.paidAmount
+        ? `${name} will be told, and the ${money(r.paidAmount)} they paid goes back to them in full. This cannot be undone.`
+        : r.depositPaidAt && r.depositAmount
         ? `${name} will be told, and their ${money(r.depositAmount)} deposit goes back to them in full. This cannot be undone.`
         : `${name} will be told. This cannot be undone.`,
       'Cancel job',
@@ -234,6 +258,9 @@ export default function DashboardScreen() {
         text: `Waiting for ${money(r.depositAmount ?? 0)} deposit`,
         tone: colors.pending,
       };
+    }
+    if (awaitingPayment(r)) {
+      return { icon: 'card-outline', text: 'Waiting for them to accept a quote and pay', tone: colors.pending };
     }
     // How long it has been waiting, not just that it is waiting. A business
     // scrolling past "needs a reply" for the fourth day running should be able
@@ -430,7 +457,7 @@ export default function DashboardScreen() {
                         </View>
                       )}
 
-                      {item.status === 'accepted' && !awaitingDeposit(item) && (
+                      {item.status === 'accepted' && !awaitingDeposit(item) && !awaitingPayment(item) && (
                         <View style={{ flex: 1 }}>
                           {!item.scheduledFor && item.preferredFor ? (
                             <Button
@@ -446,7 +473,7 @@ export default function DashboardScreen() {
                               }}
                             />
                           ) : (
-                            <Button title="Finish job" variant="accent" onPress={() => startCompleting(item.id, item.quotedAmount)} />
+                            <Button title="Finish job" variant="accent" onPress={() => startCompleting(item)} />
                           )}
                         </View>
                       )}
@@ -464,6 +491,12 @@ export default function DashboardScreen() {
                       <Pressable onPress={() => handleCancelJob(item)} disabled={saving} hitSlop={8}>
                         <Text style={styles.decline}>{saving ? 'One moment…' : 'Cancel this job'}</Text>
                       </Pressable>
+                    )}
+
+                    {awaitingPayment(item) && (
+                      <Text style={styles.waiting}>
+                        Send your price in the chat. Once they accept it and pay, you get their details and can set a time.
+                      </Text>
                     )}
 
                     {awaitingDeposit(item) && (
@@ -523,8 +556,8 @@ export default function DashboardScreen() {
                         <View style={styles.detailRow}>
                           <Ionicons name="lock-closed-outline" size={13} color={colors.textFaint} />
                           <Text style={styles.detailMeta}>
-                            Full name, phone and exact address unlock when they accept your quote. Use the chat until
-                            then.
+                            Full name, phone and exact address unlock when they accept your quote and pay. Use the chat
+                            until then.
                           </Text>
                         </View>
                       </>
@@ -544,6 +577,13 @@ export default function DashboardScreen() {
                         {shortDate(item.createdAt)}
                       </Text>
                     </View>
+
+                    {item.paidAmount ? (
+                      <View style={styles.detailRow}>
+                        <Ionicons name="checkmark-circle-outline" size={13} color={colors.success} />
+                        <Text style={styles.detailMeta}>Customer has paid {money(item.paidAmount)}</Text>
+                      </View>
+                    ) : null}
 
                     {item.depositAmount ? (
                       <View style={styles.detailRow}>

@@ -125,8 +125,13 @@ export type ServiceRequest = {
   commissionPaid?: boolean;
   customerConfirmed?: boolean;
   quotedAmount?: number;
+  // Set by the server once Stripe has taken the money, never by the app.
   quoteAccepted?: boolean;
   quoteAcceptedAt?: string;
+  // What the customer paid when they accepted, plus any extra work since.
+  // Absent on instant bookings and on quotes accepted before December 2026,
+  // which are paid for when the job is finished.
+  paidAmount?: number;
   // When the business has actually put this job in the diary. Distinct from
   // preferredDate (what the customer asked for) and scheduledSlot (the label
   // an instant booking was made against).
@@ -154,15 +159,18 @@ export type ServiceRequest = {
   depositPaidAt?: string;
 };
 
-// A customer's payment on a job. At most one of each kind: the deposit a
-// business asked for before starting, and the balance once the work is done.
+// A customer's payment on a job. 'final' is the price of the job: paid when
+// the quote is accepted, or at the end on the jobs that still work that way.
+// 'extra' is a later quote for more work. 'deposit' is only on older jobs.
 // Written only by the edge functions — the app reads these, never writes them,
 // because a client that could write one could mark a job paid without any
 // money moving.
 export type JobPayment = {
   id: string;
   requestId: string;
-  kind: 'deposit' | 'final';
+  kind: 'deposit' | 'final' | 'extra';
+  // The quote in the chat this paid for.
+  quoteId?: string;
   amount: number;
   // RockServ's cut, taken out of this payment as a Stripe application fee.
   commission: number;

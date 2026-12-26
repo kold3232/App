@@ -130,7 +130,7 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
         <View style={styles.privacyNote}>
           <Text style={styles.privacyNoteText}>
             🔒 {company.name} will see your job description and your general area. Your phone number and exact
-            address are only shared once you accept their quote in the app.
+            address are only shared once you accept their quote and pay in the app.
           </Text>
         </View>
 
@@ -220,7 +220,7 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
           <View style={[styles.field, styles.fieldBorder]}>
             <SectionLabel>Which area is this in?</SectionLabel>
             <Text style={styles.fieldHint}>
-              This is all {company.name} sees until you accept their quote.
+              This is all {company.name} sees until you accept their quote and pay.
             </Text>
             <Select
               value={area}

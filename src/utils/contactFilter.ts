@@ -70,7 +70,7 @@ export const PAYMENT_BLOCKED_MESSAGE =
   'Bank details and payment apps can’t be sent in RockServ chat, and neither can arranging the job off the app. Agreeing the work here is what keeps it covered — if it happens off RockServ, neither side has any protection if something goes wrong.';
 
 export const CASH_BLOCKED_MESSAGE =
-  'RockServ jobs are paid by card in the app, so cash can’t be arranged in chat. You only pay once the business marks the work as finished, apart from any deposit you agree to.';
+  'RockServ jobs are paid by card in the app, so cash can’t be arranged in chat. You pay when you accept a quote, and get it all back if the business cancels.';
 
 /**
  * Both rules in one call, returning the message that fits what was typed

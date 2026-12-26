@@ -163,7 +163,7 @@ export default function MyRequestsScreen() {
     const balancePaid = paid.some((p) => p.kind === 'final');
 
     if (r.status === 'completed') {
-      if (!balancePaid && r.jobValue != null) {
+      if (!balancePaid && r.jobValue != null && r.paidAmount == null) {
         const already = paid.reduce((sum, p) => sum + p.amount, 0);
         const due = Math.max(0, Math.round((r.jobValue - already) * 100) / 100);
         if (due > 0) return { label: `Pay ${money(due)}`, kind: 'pay' };
@@ -224,6 +224,9 @@ export default function MyRequestsScreen() {
     if (r.status === 'pending') {
       return { icon: 'chatbubble-ellipses-outline', text: 'They have replied in the chat', tone: colors.info };
     }
+    if (r.status === 'accepted' && r.type === 'quote' && !r.quoteAccepted) {
+      return { icon: 'card-outline', text: 'Check the chat for their quote', tone: colors.info };
+    }
     return { icon: 'hourglass-outline', text: 'Waiting for a time', tone: colors.pending };
   }
 
@@ -283,7 +286,9 @@ export default function MyRequestsScreen() {
           const action = pendingAction(item);
           const summary = summaryLine(item);
           const amount = item.jobValue ?? item.quotedAmount;
-          const refundedDeposit = (payments.get(item.id) ?? []).find((p) => p.kind === 'deposit' && p.status === 'refunded');
+          const refunded = (payments.get(item.id) ?? [])
+            .filter((p) => p.status === 'refunded')
+            .reduce((sum, p) => sum + p.amount, 0);
 
           return (
             <View style={styles.card}>
@@ -390,7 +395,7 @@ export default function MyRequestsScreen() {
                 <View style={styles.noReplyBox}>
                   <Text style={styles.noReplyText}>
                     {item.companyName} had to cancel this job.
-                    {refundedDeposit ? ` Your ${money(refundedDeposit.amount)} deposit is being refunded in full. Banks can take 5 to 10 days to show it.` : ''}
+                    {refunded > 0 ? ` Your ${money(refunded)} is being refunded in full. Banks can take 5 to 10 days to show it.` : ''}
                   </Text>
                   <Pressable onPress={() => tryAnotherBusiness(item)} hitSlop={8}>
                     <Text style={styles.noReplyLink}>Find another business →</Text>
@@ -446,12 +451,12 @@ export default function MyRequestsScreen() {
                       <Ionicons name="document-text-outline" size={13} color={colors.textFaint} />
                       <Text style={styles.detailMeta}>
                         Quoted {money(item.quotedAmount)}
-                        {item.quoteAccepted ? ' · accepted' : ' · not accepted yet'}
+                        {item.paidAmount != null ? ' · accepted and paid' : item.quoteAccepted ? ' · accepted' : ' · not accepted yet'}
                       </Text>
                     </View>
                   ) : null}
 
-                  {item.jobValue != null && item.jobValue !== item.quotedAmount ? (
+                  {item.jobValue != null && item.paidAmount == null && item.jobValue !== item.quotedAmount ? (
                     <View style={styles.detailRow}>
                       <Ionicons name="cash-outline" size={13} color={colors.textFaint} />
                       <Text style={styles.detailMeta}>Final price {money(item.jobValue)}</Text>
@@ -484,12 +489,24 @@ export default function MyRequestsScreen() {
                         <View style={styles.detailRow} key="balance">
                           <Ionicons name="checkmark-circle-outline" size={13} color={colors.success} />
                           <Text style={styles.detailMeta}>
-                            Balance {money(balance.amount)} · paid
+                            {item.paidAmount != null ? 'Job' : 'Balance'} {money(balance.amount)} · paid
                             {balance.paidAt ? ` ${shortDate(balance.paidAt)}` : ''}
                           </Text>
                         </View>
                       );
                     }
+                    paid
+                      .filter((p) => p.kind === 'extra')
+                      .forEach((p) =>
+                        rows.push(
+                          <View style={styles.detailRow} key={p.id}>
+                            <Ionicons name="checkmark-circle-outline" size={13} color={colors.success} />
+                            <Text style={styles.detailMeta}>
+                              Extra work {money(p.amount)} · paid{p.paidAt ? ` ${shortDate(p.paidAt)}` : ''}
+                            </Text>
+                          </View>
+                        )
+                      );
                     return rows.length > 0 ? <>{rows}</> : null;
                   })()}
                 </View>

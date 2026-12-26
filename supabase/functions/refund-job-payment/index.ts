@@ -108,10 +108,8 @@ Deno.serve(async (req) => {
 
     // The webhook confirms this too; writing it here means the business sees
     // the result immediately rather than waiting for Stripe to call back.
-    await admin
-      .from('job_payments')
-      .update({ status: 'refunded', refunded_at: new Date().toISOString() })
-      .eq('id', payment.id);
+    const { error: recordError } = await admin.rpc('record_job_refund', { p_payment: payment.id });
+    if (recordError) throw recordError;
 
     return jsonResponse({ ok: true }, 200);
   } catch (err) {

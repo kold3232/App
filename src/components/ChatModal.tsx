@@ -16,11 +16,11 @@ import {
   View,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { ChatMessageSender, ServiceRequest } from '../types';
+import { ChatMessage, ChatMessageSender, JobPayment, ServiceRequest } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { notify } from '../utils/alert';
 import { blockedMessageFor } from '../utils/contactFilter';
-import { MIN_CARD_PAYMENT, tooSmallToCharge } from '../utils/money';
+import { MIN_CARD_PAYMENT, formatMoney, tooSmallToCharge } from '../utils/money';
 import { JobPaymentBar } from './JobPaymentBar';
 import { Button } from './ui';
 
@@ -42,7 +42,8 @@ export function ChatModal({
     sendMessage,
     sendQuote,
     sendImageMessage,
-    acceptQuote,
+    payForJob,
+    fetchJobPayments,
     refreshMessages,
     refreshRequests,
     subscribeToThread,
@@ -53,7 +54,30 @@ export function ChatModal({
   const [quoteAmount, setQuoteAmount] = useState('');
   const [sendingImage, setSendingImage] = useState(false);
   const [savingQuote, setSavingQuote] = useState(false);
+  // Quotes the card sheet said yes to. They are accepted once Stripe tells the
+  // server, which takes a moment, and must not be paid for twice meanwhile.
+  const [confirming, setConfirming] = useState<string[]>([]);
+  const [payments, setPayments] = useState<JobPayment[]>([]);
   const scrollRef = useRef<ScrollView>(null);
+
+  // paidAmount changes when a payment lands or goes back, so this follows it.
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    void fetchJobPayments(request.id).then((found) => {
+      if (!cancelled) setPayments(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, request.id, request.paidAmount, request.quoteAccepted, fetchJobPayments]);
+
+  // The live connection normally brings the news. This is for when it does not.
+  useEffect(() => {
+    if (confirming.length === 0) return;
+    const timers = [3000, 8000, 20000].map((ms) => setTimeout(() => void refreshRequests(), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [confirming, refreshRequests]);
 
   useEffect(() => {
     if (visible) {
@@ -126,12 +150,39 @@ export function ChatModal({
     setShowQuoteForm(false);
   }
 
-  async function handleAcceptQuote(amount: number) {
+  async function handleAcceptQuote(quoteId: string) {
     setSavingQuote(true);
-    const { error } = await acceptQuote(request.id, amount);
+    const { error, cancelled } = await payForJob(request.id, { quoteId });
     setSavingQuote(false);
-    if (error) notify('Quote not accepted', error);
+    if (cancelled) return;
+    if (error) {
+      notify('Quote not accepted', error);
+      return;
+    }
+    setConfirming((prev) => [...prev, quoteId]);
   }
+
+  // Older jobs have no payment against the quote, only the amount agreed.
+  function isAccepted(quote: ChatMessage): boolean {
+    if (payments.some((p) => p.quoteId === quote.id && p.status === 'paid')) return true;
+    return !!request.quoteAccepted && request.paidAmount == null && request.quotedAmount === quote.amount;
+  }
+
+  // Once a job is paid for, only a quote sent afterwards is for extra work.
+  // Anything from before was replaced by the one they paid.
+  const isExtra = (quote: ChatMessage) =>
+    request.paidAmount != null &&
+    !!request.quoteAcceptedAt &&
+    new Date(quote.createdAt).getTime() > new Date(request.quoteAcceptedAt).getTime();
+
+  const isOpen = request.status === 'pending' || request.status === 'accepted';
+  const canAccept = (quote: ChatMessage) =>
+    !readOnly &&
+    perspective === 'customer' &&
+    isOpen &&
+    latestQuote?.id === quote.id &&
+    !isAccepted(quote) &&
+    (!request.quoteAccepted || isExtra(quote));
 
   async function handlePickImage() {
     if (Platform.OS !== 'web') {
@@ -164,7 +215,7 @@ export function ChatModal({
 
   // The business is looking at a masked request. Nothing stops it asking for a
   // phone number in here, but say plainly what the deal is on both sides.
-  const showMaskNotice = !readOnly && request.type === 'quote' && !request.quoteAccepted;
+  const showMaskNotice = !readOnly && request.type === 'quote' && !request.quoteAccepted && isOpen;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -187,8 +238,8 @@ export function ChatModal({
             <Ionicons name="lock-closed-outline" size={14} color={colors.textMuted} />
             <Text style={styles.maskNoticeText}>
               {perspective === 'business'
-                ? `Area: ${request.area || 'not given'}. Full contact details unlock when the customer accepts your quote.`
-                : 'Keep the job in the app — your phone number and address stay private until you accept a quote, and only jobs booked here are covered by RockServ.'}
+                ? `Area: ${request.area || 'not given'}. Full contact details unlock when the customer accepts your quote and pays.`
+                : 'Keep the job in the app — your phone number and address stay private until you accept a quote and pay, and only jobs booked here are covered by RockServ.'}
             </Text>
           </View>
         )}
@@ -207,24 +258,36 @@ export function ChatModal({
               const isMine = m.sender === perspective;
               const senderLabel = m.sender === 'customer' ? 'Customer' : 'Business';
               if (m.kind === 'quote') {
-                const isAccepted = request.quoteAccepted && request.quotedAmount === m.amount;
-                const isLatest = latestQuote?.id === m.id;
                 return (
                   <View key={m.id} style={isMine ? styles.bubbleWrapMine : styles.bubbleWrapTheirs}>
                     {readOnly && <Text style={styles.senderLabel}>{senderLabel}</Text>}
                     <View style={[styles.quoteCard, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                      <Text style={[styles.quoteLabel, isMine && styles.quoteLabelMine]}>Quote</Text>
+                      <Text style={[styles.quoteLabel, isMine && styles.quoteLabelMine]}>
+                        {isExtra(m) || payments.some((p) => p.quoteId === m.id && p.kind === 'extra') ? 'Extra work' : 'Quote'}
+                      </Text>
                       <Text style={[styles.quoteAmount, isMine && styles.quoteAmountMine]}>
                         £{m.amount?.toFixed(2)}
                       </Text>
-                      {isAccepted ? (
+                      {isAccepted(m) ? (
                         <View style={styles.acceptedPill}>
                           <Ionicons name="checkmark-circle" size={14} color={colors.success} />
-                          <Text style={styles.acceptedText}>Accepted</Text>
+                          <Text style={styles.acceptedText}>
+                            {request.paidAmount != null ? 'Accepted and paid' : 'Accepted'}
+                          </Text>
                         </View>
-                      ) : !readOnly && perspective === 'customer' && isLatest && !request.quoteAccepted && request.status !== 'declined' ? (
+                      ) : canAccept(m) && confirming.includes(m.id) ? (
+                        <Text style={styles.quoteNote}>Payment sent. Confirming it now, this can take a minute.</Text>
+                      ) : canAccept(m) ? (
                         <View style={{ marginTop: spacing.sm }}>
-                          <Button title="Accept quote" onPress={() => handleAcceptQuote(m.amount ?? 0)} disabled={savingQuote} />
+                          <Button
+                            title={`Accept and pay ${formatMoney(m.amount ?? 0)}`}
+                            onPress={() => handleAcceptQuote(m.id)}
+                            loading={savingQuote}
+                            disabled={savingQuote}
+                          />
+                          <Text style={styles.quoteNote}>
+                            You pay the full price now, by card. If {request.companyName} cancels, you get it all back.
+                          </Text>
                         </View>
                       ) : null}
                     </View>
@@ -252,14 +315,14 @@ export function ChatModal({
             })}
           </ScrollView>
 
-          {!readOnly && perspective === 'business' && request.status !== 'declined' &&
+          {!readOnly && perspective === 'business' && isOpen && (!request.quoteAccepted || request.paidAmount != null) &&
             (showQuoteForm ? (
               <View style={styles.quoteForm}>
                 <TextInput
                   style={styles.quoteInput}
                   value={quoteAmount}
                   onChangeText={setQuoteAmount}
-                  placeholder="Quote amount (£)"
+                  placeholder={request.paidAmount != null ? 'Price of the extra work only (£)' : 'Full price of the job (£)'}
                   placeholderTextColor={colors.textFaint}
                   selectionColor={colors.primary}
                   keyboardType="decimal-pad"
@@ -276,7 +339,9 @@ export function ChatModal({
             ) : (
               <Pressable style={styles.quoteToggle} onPress={() => setShowQuoteForm(true)}>
                 <Ionicons name="pricetag-outline" size={16} color={colors.primary} />
-                <Text style={styles.quoteToggleText}>Send a quote</Text>
+                <Text style={styles.quoteToggleText}>
+                  {request.paidAmount != null ? 'Quote for extra work' : 'Send a quote'}
+                </Text>
               </Pressable>
             ))}
 
@@ -353,6 +418,7 @@ const styles = StyleSheet.create({
   quoteAmount: { fontSize: 22, fontWeight: '800', color: colors.text, marginTop: 2 },
   quoteAmountMine: { color: colors.textInverse },
   quoteLabelMine: { color: 'rgba(255,255,255,0.7)' },
+  quoteNote: { fontSize: 11.5, color: colors.textMuted, lineHeight: 16, marginTop: spacing.sm },
   maskNotice: {
     flexDirection: 'row',
     alignItems: 'flex-start',

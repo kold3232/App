@@ -1,9 +1,9 @@
-// Cancels a job a business had already accepted, giving any deposit back first.
+// Cancels a job a business had already accepted, giving back whatever was paid first.
 //
 // The order is what makes this safe to press twice. Money goes back before the
 // job is marked cancelled, so if anything fails halfway the job is still
 // booked, the business sees an error, and trying again picks up where it
-// stopped. It never ends with a cancelled job and a deposit still held.
+// stopped. It never ends with a cancelled job and money still held.
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
     // Only if it is still accepted, in case it was finished in the meantime.
     const { data: cancelled, error: cancelError } = await admin
       .from('service_requests')
-      .update({ status: 'declined', cancelled_at: new Date().toISOString(), deposit_paid_at: null })
+      .update({ status: 'declined', cancelled_at: new Date().toISOString(), deposit_paid_at: null, paid_amount: null })
       .eq('id', requestId)
       .eq('status', 'accepted')
       .select('id');

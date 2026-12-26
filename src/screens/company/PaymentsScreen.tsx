@@ -97,18 +97,18 @@ export default function PaymentsScreen() {
         <Card style={{ marginTop: spacing.sm }}>
           <Step
             icon="pricetag-outline"
-            title="You quote, they accept"
-            body="Same as now. Nothing about quoting changes."
+            title="You send a quote"
+            body="Quote the full price in the chat. That is what the customer pays, so include everything."
           />
           <Step
-            icon="shield-outline"
-            title="Ask for a deposit if you want one"
-            body="Optional, and it comes off the final bill rather than being extra. Useful when you are buying materials up front."
+            icon="card-outline"
+            title="They accept and pay in one step"
+            body="Once the payment goes through you see their name, phone number and address, and can book the job in."
           />
           <Step
             icon="hammer-outline"
             title="Do the job, then mark it complete"
-            body="The customer is asked to pay once you say the work is done — never before."
+            body="Extra work needs a new quote, paid before you finish. If you cancel instead, the customer gets everything back."
           />
           <Step
             icon="cash-outline"

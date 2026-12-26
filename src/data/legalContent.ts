@@ -21,7 +21,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     heading: '5. Bookings, quotes and payments',
-    body: 'Depending on the service, you may request a quote or book instantly. Prices shown by businesses are estimates unless confirmed in writing. You pay by card in the app once the business marks the work as finished. A business may ask for a deposit first, which comes off the total.',
+    body: 'Depending on the service, you may request a quote or book instantly. Prices shown by businesses are estimates unless confirmed in writing. When you accept a quote you pay the full price by card in the app, and the quote is only accepted once that payment goes through. Extra work needs a new quote, which you can accept or refuse. If the business cancels, you are refunded in full. Instant bookings are paid by card once the business marks the work as finished.',
   },
   {
     heading: '6. Cancellations and disputes',

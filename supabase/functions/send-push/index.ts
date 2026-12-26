@@ -162,6 +162,12 @@ Deno.serve(async (req) => {
 
     if (!requestId) return ok({ ok: false, reason: 'missing arguments' });
 
+    // Money. stripe-webhook tells the business once Stripe has taken it. Older
+    // versions of the app still send these, which is only the phone's word.
+    if (event === 'quote_accepted' || event === 'deposit_paid' || event === 'job_paid') {
+      return ok({ ok: true, sent: 0, reason: 'sent by the server' });
+    }
+
     const { data: request } = await admin
       .from('service_requests')
       .select(
@@ -228,11 +234,6 @@ Deno.serve(async (req) => {
           ? `${listingName} quoted £${Number(request.quoted_amount).toFixed(2)} for ${caseLabel}.`
           : `${listingName} sent you a quote for ${caseLabel}.`;
         break;
-      case 'quote_accepted':
-        recipientId = businessId;
-        title = 'Quote accepted';
-        body = `${customerLabel} accepted your quote for ${caseLabel}. Their contact details are now unlocked.`;
-        break;
       case 'request_accepted':
         recipientId = customerId;
         title = 'Request accepted';
@@ -273,14 +274,12 @@ Deno.serve(async (req) => {
           .from('job_payments')
           .select('amount')
           .eq('request_id', requestId)
-          .eq('kind', 'deposit')
-          .eq('status', 'refunded')
-          .limit(1);
-        const deposit = refunded?.[0]?.amount;
+          .eq('status', 'refunded');
+        const back = (refunded ?? []).reduce((sum: number, p: { amount: number }) => sum + Number(p.amount), 0);
         recipientId = customerId;
         title = 'Booking cancelled';
-        body = deposit
-          ? `${listingName} had to cancel ${caseLabel}. Your £${Number(deposit).toFixed(2)} deposit is being refunded in full.`
+        body = back
+          ? `${listingName} had to cancel ${caseLabel}. Your £${back.toFixed(2)} is being refunded in full.`
           : `${listingName} had to cancel ${caseLabel}.`;
         break;
       }
@@ -290,18 +289,6 @@ Deno.serve(async (req) => {
         body = request.deposit_amount
           ? `${listingName} asked for a £${Number(request.deposit_amount).toFixed(2)} deposit on ${caseLabel}. It comes off the total.`
           : `${listingName} asked for a deposit on ${caseLabel}.`;
-        break;
-      case 'deposit_paid':
-        recipientId = businessId;
-        title = 'Deposit paid';
-        body = request.deposit_amount
-          ? `${customerLabel} paid the £${Number(request.deposit_amount).toFixed(2)} deposit on ${caseLabel}.`
-          : `${customerLabel} paid the deposit on ${caseLabel}.`;
-        break;
-      case 'job_paid':
-        recipientId = businessId;
-        title = 'Job paid';
-        body = `${customerLabel} paid for ${caseLabel}. Your share is on its way to your account.`;
         break;
       default:
         return ok({ ok: false, reason: 'unknown event' });
