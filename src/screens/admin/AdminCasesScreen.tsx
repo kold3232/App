@@ -65,7 +65,7 @@ export default function AdminCasesScreen() {
               <Card style={pressed && styles.cardPressed}>
                 <View style={styles.row}>
                   <Text style={styles.caseNumber}>Case #{item.caseNumber}</Text>
-                  <StatusBadge status={item.status} />
+                  <StatusBadge status={item.cancelledAt ? 'cancelled' : item.status} />
                 </View>
                 <Text style={styles.parties}>{item.contact?.name ?? item.customerName} ↔ {item.companyName}</Text>
                 <Text style={styles.category}>{item.categoryName} · {item.type === 'instant' ? 'Instant booking' : 'Quote request'}</Text>

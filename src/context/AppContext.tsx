@@ -144,6 +144,7 @@ type AppContextValue = {
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
   completeRequest: (id: string, jobValue: number) => Promise<{ error?: string }>;
   confirmCompletion: (id: string) => Promise<{ error?: string }>;
+  cancelJob: (id: string) => Promise<{ error?: string }>;
   // In-app payment (Stripe Connect). The business onboards once; after that
   // customers pay through the app and RockServ's commission comes out of the
   // payment rather than being invoiced afterwards.
@@ -707,6 +708,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       preferredFor: row.preferred_for ?? undefined,
       scheduledSlot: row.scheduled_slot ?? '',
       status: row.status,
+      cancelledAt: row.cancelled_at ?? undefined,
       createdAt: row.created_at,
       jobValue: row.job_value ?? undefined,
       commission: row.commission ?? undefined,
@@ -1122,6 +1124,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.from('service_requests').update({ customer_confirmed: true }).eq('id', id);
     if (error) return { error: saveError(error) };
     setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, customerConfirmed: true } : r)));
+    return {};
+  }, []);
+
+  // For a job already accepted. The server gives any deposit back, then marks
+  // the job cancelled and tells the customer.
+  const cancelJob = useCallback(async (id: string): Promise<{ error?: string }> => {
+    const { error } = await supabase.functions.invoke('cancel-job', { body: { requestId: id } });
+    if (error) return { error: await edgeFunctionError(error, saveError()) };
+    setRequests((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? { ...r, status: 'declined' as const, cancelledAt: new Date().toISOString(), depositPaidAt: undefined }
+          : r
+      )
+    );
     return {};
   }, []);
 
@@ -2544,6 +2561,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateRequestStatus,
       completeRequest,
       confirmCompletion,
+      cancelJob,
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,
@@ -2667,6 +2685,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updateRequestStatus,
       completeRequest,
       confirmCompletion,
+      cancelJob,
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,

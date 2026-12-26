@@ -92,6 +92,9 @@ Deno.serve(async (req) => {
     if (request.customer_id !== customerId) {
       return jsonResponse({ error: 'This is not your job.' }, 403);
     }
+    if (request.status === 'declined') {
+      return jsonResponse({ error: 'This job is not going ahead, so there is nothing to pay.' }, 409);
+    }
 
     const { data: listing } = await admin
       .from('business_listings')

@@ -10,7 +10,7 @@ import { LockedForPaymentSetup, PaymentSetupBanner } from '../../components/Paym
 import { useApp } from '../../context/AppContext';
 import { ServiceRequest } from '../../types';
 import { colors, radius, spacing } from '../../theme';
-import { notify } from '../../utils/alert';
+import { confirmAction, notify } from '../../utils/alert';
 import { callNumber, googleMapsUrl, openInMaps } from '../../utils/maps';
 import { colorFromId } from '../../utils/color';
 import { hoursSince, timeAgo } from '../../utils/waiting';
@@ -50,7 +50,7 @@ function shortDate(iso: string): string {
  * they felt they needed protecting.
  */
 function awaitingDeposit(r: ServiceRequest): boolean {
-  return !!r.depositAmount && r.depositAmount > 0 && !r.depositPaidAt && r.status !== 'completed';
+  return !!r.depositAmount && r.depositAmount > 0 && !r.depositPaidAt && r.status !== 'completed' && r.status !== 'declined';
 }
 
 export default function DashboardScreen() {
@@ -58,6 +58,7 @@ export default function DashboardScreen() {
     requests: allRequests,
     updateRequestStatus,
     completeRequest,
+    cancelJob,
     myListings,
     businessAccount,
     refreshRequests,
@@ -128,6 +129,24 @@ export default function DashboardScreen() {
       return;
     }
     setCompletingId(null);
+  }
+
+  function handleCancelJob(r: ServiceRequest) {
+    const name = r.contact?.companyName ?? r.customerName;
+    confirmAction(
+      'Cancel this job?',
+      r.depositPaidAt && r.depositAmount
+        ? `${name} will be told, and their ${money(r.depositAmount)} deposit goes back to them in full. This cannot be undone.`
+        : `${name} will be told. This cannot be undone.`,
+      'Cancel job',
+      async () => {
+        setSaving(true);
+        const { error } = await cancelJob(r.id);
+        setSaving(false);
+        if (error) notify('Job not cancelled', error);
+      },
+      'Keep job'
+    );
   }
 
   async function handleAnswer(id: string, status: 'accepted' | 'declined') {
@@ -206,6 +225,7 @@ export default function DashboardScreen() {
 
   /** The one line under the customer's name: what this job is waiting on. */
   function summaryLine(r: ServiceRequest): { icon: keyof typeof Ionicons.glyphMap; text: string; tone: string } {
+    if (r.cancelledAt) return { icon: 'close-circle-outline', text: 'You cancelled this job', tone: colors.danger };
     if (r.status === 'declined') return { icon: 'close-circle-outline', text: 'Declined', tone: colors.danger };
     if (r.status === 'completed') return { icon: 'checkmark-circle-outline', text: 'Finished', tone: colors.success };
     if (awaitingDeposit(r)) {
@@ -308,7 +328,7 @@ export default function DashboardScreen() {
                       {myListings.length > 1 ? ` · ${item.companyName}` : ''}
                     </Text>
                   </View>
-                  <StatusBadge status={item.status} />
+                  <StatusBadge status={item.cancelledAt ? 'cancelled' : item.status} />
                   <Pressable
                     onPress={() => setExpandedId(expanded ? null : item.id)}
                     hitSlop={8}
@@ -398,7 +418,7 @@ export default function DashboardScreen() {
                 ) : (
                   <>
                     <View style={styles.actions}>
-                      {item.status !== 'declined' && (
+                      {(item.status !== 'declined' || item.cancelledAt) && (
                         <View style={{ flex: 1 }}>
                           <Button title="Chat" variant="outline" onPress={() => setChatRequestId(item.id)} />
                         </View>
@@ -437,6 +457,12 @@ export default function DashboardScreen() {
                     {item.status === 'pending' && (
                       <Pressable onPress={() => handleAnswer(item.id, 'declined')} disabled={saving} hitSlop={8}>
                         <Text style={styles.decline}>Can't take this one</Text>
+                      </Pressable>
+                    )}
+
+                    {item.status === 'accepted' && (
+                      <Pressable onPress={() => handleCancelJob(item)} disabled={saving} hitSlop={8}>
+                        <Text style={styles.decline}>{saving ? 'One moment…' : 'Cancel this job'}</Text>
                       </Pressable>
                     )}
 

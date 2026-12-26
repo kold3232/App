@@ -116,6 +116,9 @@ export type ServiceRequest = {
   preferredFor?: string;
   scheduledSlot: string;
   status: RequestStatus;
+  // Set when the business accepted the job and then had to cancel it. The
+  // status is 'declined' as well, so anything that skips those skips these.
+  cancelledAt?: string;
   createdAt: string;
   jobValue?: number;
   commission?: number;

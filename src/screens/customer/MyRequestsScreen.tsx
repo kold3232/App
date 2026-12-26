@@ -173,7 +173,7 @@ export default function MyRequestsScreen() {
       return null;
     }
 
-    if (r.quoteAccepted && r.depositAmount && !depositPaid) {
+    if (r.status !== 'declined' && r.quoteAccepted && r.depositAmount && !depositPaid) {
       return { label: `Pay ${money(r.depositAmount)} deposit`, kind: 'pay' };
     }
     return null;
@@ -202,6 +202,9 @@ export default function MyRequestsScreen() {
 
   /** The one line of status that sits under the business name. */
   function summaryLine(r: ServiceRequest): { icon: keyof typeof Ionicons.glyphMap; text: string; tone: string } {
+    if (r.cancelledAt) {
+      return { icon: 'close-circle-outline', text: 'Cancelled by the business', tone: colors.danger };
+    }
     if (r.status === 'declined') {
       return { icon: 'close-circle-outline', text: 'Not taken on', tone: colors.danger };
     }
@@ -280,6 +283,7 @@ export default function MyRequestsScreen() {
           const action = pendingAction(item);
           const summary = summaryLine(item);
           const amount = item.jobValue ?? item.quotedAmount;
+          const refundedDeposit = (payments.get(item.id) ?? []).find((p) => p.kind === 'deposit' && p.status === 'refunded');
 
           return (
             <View style={styles.card}>
@@ -296,7 +300,7 @@ export default function MyRequestsScreen() {
                     {item.categoryName}
                   </Text>
                 </View>
-                <StatusBadge status={item.status} />
+                <StatusBadge status={item.cancelledAt ? 'cancelled' : item.status} />
                 {/* Everything the card leaves out lives behind this. A card
                     that shows all of it is the thing being fixed. */}
                 <Pressable
@@ -347,7 +351,7 @@ export default function MyRequestsScreen() {
                 </View>
               ) : (
                 <View style={styles.actions}>
-                  {item.status !== 'declined' && (
+                  {(item.status !== 'declined' || item.cancelledAt) && (
                     <View style={{ flex: 1 }}>
                       <Button title="Chat" variant="outline" onPress={() => setChatRequestId(item.id)} />
                     </View>
@@ -378,6 +382,18 @@ export default function MyRequestsScreen() {
                   </Text>
                   <Pressable onPress={() => tryAnotherBusiness(item)} hitSlop={8}>
                     <Text style={styles.noReplyLink}>Try another business →</Text>
+                  </Pressable>
+                </View>
+              )}
+
+              {item.cancelledAt && (
+                <View style={styles.noReplyBox}>
+                  <Text style={styles.noReplyText}>
+                    {item.companyName} had to cancel this job.
+                    {refundedDeposit ? ` Your ${money(refundedDeposit.amount)} deposit is being refunded in full. Banks can take 5 to 10 days to show it.` : ''}
+                  </Text>
+                  <Pressable onPress={() => tryAnotherBusiness(item)} hitSlop={8}>
+                    <Text style={styles.noReplyLink}>Find another business →</Text>
                   </Pressable>
                 </View>
               )}
@@ -447,7 +463,7 @@ export default function MyRequestsScreen() {
                   {(() => {
                     const paid = (payments.get(item.id) ?? []).filter((p) => p.status === 'paid');
                     const rows: React.ReactNode[] = [];
-                    if (item.depositAmount) {
+                    if (item.depositAmount && !item.cancelledAt) {
                       const depositPaid = !!item.depositPaidAt || paid.some((p) => p.kind === 'deposit');
                       rows.push(
                         <View style={styles.detailRow} key="deposit">

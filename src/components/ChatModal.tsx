@@ -222,7 +222,7 @@ export function ChatModal({
                           <Ionicons name="checkmark-circle" size={14} color={colors.success} />
                           <Text style={styles.acceptedText}>Accepted</Text>
                         </View>
-                      ) : !readOnly && perspective === 'customer' && isLatest && !request.quoteAccepted ? (
+                      ) : !readOnly && perspective === 'customer' && isLatest && !request.quoteAccepted && request.status !== 'declined' ? (
                         <View style={{ marginTop: spacing.sm }}>
                           <Button title="Accept quote" onPress={() => handleAcceptQuote(m.amount ?? 0)} disabled={savingQuote} />
                         </View>
@@ -252,7 +252,7 @@ export function ChatModal({
             })}
           </ScrollView>
 
-          {!readOnly && perspective === 'business' &&
+          {!readOnly && perspective === 'business' && request.status !== 'declined' &&
             (showQuoteForm ? (
               <View style={styles.quoteForm}>
                 <TextInput
