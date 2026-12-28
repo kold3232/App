@@ -294,6 +294,10 @@ Deno.serve(async (req) => {
       // Card only. Apple Pay and Google Pay count as cards. Leaving Stripe to
       // choose would show whatever is switched on in the dashboard.
       payment_method_types: ['card'],
+      // Stripe normally says a payment has succeeded and finishes the books a
+      // moment later, too late for stripe-webhook to tell the business when the
+      // money will be ready. This has it finish first.
+      capture_method: 'automatic',
       },
       {
         // Concurrent identical calls (double tap, two devices) resolve to the
