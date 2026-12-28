@@ -5,10 +5,11 @@ import { appendFileSync } from 'node:fs';
 
 const [cli, ...cliArgs] = (process.env.SUPABASE_CLI ?? 'supabase').split(' ');
 const read = (where) => {
-  const out = execFileSync(cli, [...cliArgs, 'db', 'query', '--output-format', 'json', '--read-only', `--remote${where ? `=${where}` : ''}`, '--file', '.github/scripts/structure.sql'], {
+  const out = execFileSync(cli, [...cliArgs, 'db', 'query', '--output-format', 'json', '--agent', 'no', '--read-only', `--remote${where ? `=${where}` : ''}`, '--file', '.github/scripts/structure.sql'], {
     encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const rows = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)).rows;
+  // A plain list, as long as the tool is not told an AI is running it.
+  const rows = JSON.parse(out);
   if (rows.length < 100) throw new Error(`Only ${rows.length} things came back. That is not the whole database.`);
   return new Map(rows.map((r) => [`${r.kind}: ${r.name}`, (r.definition ?? '').replace(/\s+/g, ' ')]));
 };
