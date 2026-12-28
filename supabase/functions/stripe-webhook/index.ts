@@ -8,6 +8,7 @@
 // instead.
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { refundInFull } from '../_shared/refund-in-full.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   apiVersion: '2024-06-20',
@@ -108,10 +109,7 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     // intent superseded by a newer one. The customer has been charged for
     // nothing we can attach it to, so return it.
     if (intent.metadata?.rockserv_request_id) {
-      await stripe.refunds.create(
-        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-        { idempotencyKey: `orphan-refund:${intent.id}` }
-      );
+      await refundInFull(stripe, intent, `orphan-refund:${intent.id}`);
     }
     return;
   }
@@ -130,10 +128,7 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     // in full, including the application fee, rather than keep the money.
     console.error('Duplicate job payment, refunding', intent.id, paidError.message);
     try {
-      await stripe.refunds.create(
-        { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-        { idempotencyKey: `dup-refund:${intent.id}` }
-      );
+      await refundInFull(stripe, intent, `dup-refund:${intent.id}`);
     } catch (err) {
       console.error('Could not refund duplicate payment', intent.id, err);
       // Non-2xx makes Stripe retry the event instead of losing the duplicate.
@@ -151,10 +146,7 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     .maybeSingle();
   if (jobError) throw jobError;
   if (job?.cancelled_at) {
-    await stripe.refunds.create(
-      { payment_intent: intent.id, reverse_transfer: true, refund_application_fee: true },
-      { idempotencyKey: `refund:${payment.id}` }
-    );
+    await refundInFull(stripe, intent, `refund:${payment.id}`);
     await admin
       .from('job_payments')
       .update({ status: 'refunded', refunded_at: new Date().toISOString() })

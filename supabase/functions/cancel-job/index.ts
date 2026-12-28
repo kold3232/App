@@ -7,6 +7,7 @@
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
+import { refundInFull } from '../_shared/refund-in-full.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   apiVersion: '2024-06-20',
@@ -90,20 +91,8 @@ Deno.serve(async (req) => {
 
     for (const payment of payments ?? []) {
       if (payment.status !== 'paid' || !payment.stripe_payment_intent_id) continue;
-      try {
-        await stripe.refunds.create(
-          {
-            payment_intent: payment.stripe_payment_intent_id,
-            reverse_transfer: true,
-            refund_application_fee: true,
-          },
-          // The same key as refund-job-payment, so the two can never both pay out.
-          { idempotencyKey: `refund:${payment.id}` }
-        );
-      } catch (err) {
-        // Already given back from the Stripe dashboard, which is all we wanted.
-        if ((err as { code?: string }).code !== 'charge_already_refunded') throw err;
-      }
+      // The same key as refund-job-payment, so the two can never both pay out.
+      await refundInFull(stripe, payment.stripe_payment_intent_id, `refund:${payment.id}`);
       const { error } = await admin
         .from('job_payments')
         .update({ status: 'refunded', refunded_at: new Date().toISOString() })

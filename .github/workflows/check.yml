@@ -78,3 +78,4 @@ jobs:
         with:
           node-version: 22
       - run: npx --yes deno@2.9.10 check --no-config supabase/functions/*/index.ts
+      - run: npx --yes deno@2.9.10 test --no-config --allow-env --allow-net supabase/functions/
