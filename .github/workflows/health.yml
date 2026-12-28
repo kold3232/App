@@ -43,6 +43,9 @@ jobs:
       - name: What the server answered the timers (200 is good)
         if: always()
         run: supabase db query --remote --read-only "select status_code, timed_out, created from net._http_response order by created desc limit 5"
+      - name: Files left behind by deleted accounts (0 waiting is good, they are cleared hourly)
+        if: always()
+        run: supabase db query --remote --read-only "select (select count(*) from public.files_to_tidy(1000)) as waiting_to_be_deleted, (select count(*) from storage.objects) as files_stored"
       - name: Backups
         if: always()
         run: supabase backups list --remote="$PROJECT"
