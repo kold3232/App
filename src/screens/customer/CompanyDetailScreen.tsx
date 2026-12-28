@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Dimensions, FlatList, Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Dimensions, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { RowScroller } from '../../components/RowScroller';
+import { useIsDesktop } from '../../lib/layout';
 import { BusinessTile } from '../../components/BusinessCard';
 import { Button, Card, RatingBadge, SectionLabel } from '../../components/ui';
 import { StarRating } from '../../components/StarRating';
@@ -20,6 +22,8 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
   const company = businessListings.find((c) => c.id === route.params.companyId);
   const [gallery, setGallery] = useState<GalleryImage[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const isDesktop = useIsDesktop();
+  const { width, height } = useWindowDimensions();
 
   useEffect(() => {
     if (!company) return;
@@ -41,152 +45,218 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
   const prices = company.services.map((s) => s.priceFrom).filter((p): p is number => p != null);
   const lowestPrice = prices.length > 0 ? Math.min(...prices) : null;
 
-  return (
-    <View style={styles.container}>
-    <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
+  const cover = (
+    <View style={[styles.coverWrap, isDesktop && styles.coverWrapDesktop, isDesktop && !company.coverPhotoUrl && styles.coverWrapDesktopPlain]}>
       {company.coverPhotoUrl ? (
-        <Image source={{ uri: company.coverPhotoUrl }} style={styles.cover} resizeMode="cover" />
+        isDesktop ? (
+          // A computer shows the whole photo, never cropped: the same picture,
+          // blurred, fills the space either side of it.
+          <>
+            <Image source={{ uri: company.coverPhotoUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={24} />
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(11,23,48,0.35)' }]} />
+            <Image source={{ uri: company.coverPhotoUrl }} style={StyleSheet.absoluteFill} resizeMode="contain" />
+          </>
+        ) : (
+          <Image source={{ uri: company.coverPhotoUrl }} style={styles.cover} resizeMode="cover" />
+        )
       ) : (
-        <View style={[styles.cover, { backgroundColor: company.color }]} />
+        <View style={[isDesktop ? StyleSheet.absoluteFill : styles.cover, { backgroundColor: company.color }]} />
       )}
+    </View>
+  );
 
-      <View style={styles.body}>
-        <View style={styles.headCard}>
-          <View style={styles.headRow}>
-            <BusinessTile name={company.name} color={company.color} size={52} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{company.name}</Text>
-              {company.tagline ? <Text style={styles.tagline}>{company.tagline}</Text> : null}
-            </View>
-          </View>
-          <View style={styles.metaRow}>
-            <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
-            <Text style={styles.meta}>{company.priceRange}</Text>
-            <View style={styles.availabilityRow}>
-              <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
-              <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
-            </View>
-            {company.yearsActive > 0 && <Text style={styles.meta}>{company.yearsActive} yrs in Gibraltar</Text>}
-          </View>
-          {company.medianReplyMinutes != null && (
-            <View style={styles.replyRow}>
-              <Ionicons name="flash-outline" size={14} color={colors.success} />
-              <Text style={styles.replyText}>
-                {describeReplySpeed(company.medianReplyMinutes)}
-                {company.replySampleCount ? ` · across ${company.replySampleCount} jobs` : ''}
-              </Text>
-            </View>
-          )}
+  const headCard = (
+    <View style={[styles.headCard, isDesktop && styles.headCardDesktop]}>
+      <View style={styles.headRow}>
+        <BusinessTile name={company.name} color={company.color} size={52} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.name}>{company.name}</Text>
+          {company.tagline ? <Text style={styles.tagline}>{company.tagline}</Text> : null}
         </View>
+      </View>
+      <View style={styles.metaRow}>
+        <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
+        <Text style={styles.meta}>{company.priceRange}</Text>
+        <View style={styles.availabilityRow}>
+          <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
+          <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
+        </View>
+        {company.yearsActive > 0 && <Text style={styles.meta}>{company.yearsActive} yrs in Gibraltar</Text>}
+      </View>
+      {company.medianReplyMinutes != null && (
+        <View style={styles.replyRow}>
+          <Ionicons name="flash-outline" size={14} color={colors.success} />
+          <Text style={styles.replyText}>
+            {describeReplySpeed(company.medianReplyMinutes)}
+            {company.replySampleCount ? ` · across ${company.replySampleCount} jobs` : ''}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
 
-        {company.description ? (
-          <Card style={styles.section}>
-            <SectionLabel>About</SectionLabel>
-            <Text style={styles.description}>{company.description}</Text>
-          </Card>
-        ) : null}
+  const actions = (
+    <>
+      {lowestPrice != null && (
+        <View>
+          <Text style={styles.fromLabel}>Prices from</Text>
+          <Text style={styles.fromPrice}>£{lowestPrice}</Text>
+        </View>
+      )}
+      <View style={isDesktop ? { gap: spacing.sm } : { flex: 1, gap: spacing.sm }}>
+        {company.liveBookingEnabled && (
+          <Button
+            title="Book a time"
+            variant="accent"
+            onPress={() => navigation.navigate('InstantBook', { companyId: company.id })}
+          />
+        )}
+        <Button
+          title="Request a quote"
+          variant={company.liveBookingEnabled ? 'outline' : 'accent'}
+          onPress={() =>
+            navigation.navigate('RequestQuote', {
+              companyId: company.id,
+              prefillFromRequestId: route.params.prefillFromRequestId,
+            })
+          }
+        />
+      </View>
+    </>
+  );
 
+  const details = (
+    <>
+      {company.description ? (
         <Card style={styles.section}>
-          <SectionLabel>Services & prices</SectionLabel>
-          {company.services.length === 0 ? (
-            <Text style={styles.description}>Ask for a quote and they'll price the job for you.</Text>
-          ) : (
-            company.services.map((s, i) => (
-              <View key={`${s.name}-${i}`} style={[styles.serviceRow, i > 0 && styles.serviceDivider]}>
-                <Text style={styles.listItem}>{s.name}</Text>
-                <Text style={styles.servicePrice}>
+          <SectionLabel>About</SectionLabel>
+          <Text style={styles.description}>{company.description}</Text>
+        </Card>
+      ) : null}
+
+      <Card style={styles.section}>
+        <SectionLabel>Services & prices</SectionLabel>
+        {company.services.length === 0 ? (
+          <Text style={styles.description}>Ask for a quote and they'll price the job for you.</Text>
+        ) : isDesktop ? (
+          // A computer gets price tiles instead of a long stretched list.
+          <View style={styles.serviceGrid}>
+            {company.services.map((s, i) => (
+              <View key={`${s.name}-${i}`} style={[styles.serviceTile, { width: fitWidth(company.services.length, 3, spacing.sm + 4) }]}>
+                <View style={styles.serviceTileIcon}>
+                  <Ionicons name="construct-outline" size={16} color={colors.info} />
+                </View>
+                <Text style={styles.serviceTileName} numberOfLines={2}>{s.name}</Text>
+                <Text style={styles.serviceTilePrice}>
                   {s.priceFrom != null ? (
                     <>
                       <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
                     </>
                   ) : (
-                    'On request'
+                    'Price on request'
                   )}
                 </Text>
               </View>
-            ))
-          )}
-        </Card>
-
-        {/* Empty Gallery and Reviews boxes are hidden rather than shown as
-            "No photos yet" / "No reviews yet": they made new listings look empty. */}
-        {gallery.length > 0 && (
-          <Card style={styles.section}>
-            <SectionLabel>Their work</SectionLabel>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.galleryRow}>
-              {gallery.map((image, index) => (
-                <Pressable key={image.id} onPress={() => setViewerIndex(index)}>
-                  <Image source={{ uri: image.url }} style={styles.galleryImage} resizeMode="cover" />
-                </Pressable>
-              ))}
-            </ScrollView>
-          </Card>
-        )}
-
-        {companyReviews.length > 0 && (
-          <Card style={styles.section}>
-            <SectionLabel>Reviews</SectionLabel>
-            {companyReviews.map((review) => (
-              <View key={review.id} style={styles.reviewRow}>
-                <View style={styles.reviewHeader}>
-                  <StarRating rating={review.rating} size={14} />
-                  <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
-                </View>
-                {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
-              </View>
             ))}
-          </Card>
-        )}
-
-        {/* Unavailable businesses can still be asked for a quote; the note just
-            sets expectations on reply time. */}
-        {!company.availableNow && (
-          <View style={styles.unavailableNote}>
-            <Ionicons name="time-outline" size={15} color={colors.textMuted} />
-            <Text style={styles.unavailableNoteText}>
-              {company.name} isn't available right now. You can still request a quote, but replies may be slower.
-            </Text>
           </View>
+        ) : (
+          company.services.map((s, i) => (
+            <View key={`${s.name}-${i}`} style={[styles.serviceRow, i > 0 && styles.serviceDivider]}>
+              <Text style={styles.listItem}>{s.name}</Text>
+              <Text style={styles.servicePrice}>
+                {s.priceFrom != null ? (
+                  <>
+                    <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
+                  </>
+                ) : (
+                  'On request'
+                )}
+              </Text>
+            </View>
+          ))
         )}
-      </View>
-    </ScrollView>
+      </Card>
 
-      {/* Booking a slot outright is opt-in per business — most price the job
-          first. Where it is off, asking for a quote is the only route. */}
-      <View style={styles.bottomBar}>
-        {lowestPrice != null && (
-          <View>
-            <Text style={styles.fromLabel}>Prices from</Text>
-            <Text style={styles.fromPrice}>£{lowestPrice}</Text>
-          </View>
-        )}
-        <View style={{ flex: 1, gap: spacing.sm }}>
-          {company.liveBookingEnabled && (
-            <Button
-              title="Book a time"
-              variant="accent"
-              onPress={() => navigation.navigate('InstantBook', { companyId: company.id })}
-            />
-          )}
-          <Button
-            title="Request a quote"
-            variant={company.liveBookingEnabled ? 'outline' : 'accent'}
-            onPress={() =>
-              navigation.navigate('RequestQuote', {
-                companyId: company.id,
-                prefillFromRequestId: route.params.prefillFromRequestId,
-              })
-            }
-          />
+      {/* Empty Gallery and Reviews boxes are hidden rather than shown as
+          "No photos yet" / "No reviews yet": they made new listings look empty. */}
+      {gallery.length > 0 && (
+        <Card style={styles.section}>
+          <SectionLabel>Their work</SectionLabel>
+          <RowScroller contentContainerStyle={styles.galleryRow}>
+            {gallery.map((image, index) => (
+              <Pressable key={image.id} onPress={() => setViewerIndex(index)} style={isDesktop ? { width: fitWidth(gallery.length, 4, spacing.sm) } : undefined}>
+                <Image source={{ uri: image.url }} style={[styles.galleryImage, isDesktop && styles.galleryImageDesktop]} resizeMode="cover" />
+              </Pressable>
+            ))}
+          </RowScroller>
+        </Card>
+      )}
+
+      {companyReviews.length > 0 && (
+        <Card style={styles.section}>
+          <SectionLabel>Reviews</SectionLabel>
+          {companyReviews.map((review) => (
+            <View key={review.id} style={styles.reviewRow}>
+              <View style={styles.reviewHeader}>
+                <StarRating rating={review.rating} size={14} />
+                <Text style={styles.reviewDate}>{new Date(review.createdAt).toLocaleDateString()}</Text>
+              </View>
+              {review.comment ? <Text style={styles.reviewComment}>{review.comment}</Text> : null}
+            </View>
+          ))}
+        </Card>
+      )}
+
+      {/* Unavailable businesses can still be asked for a quote; the note just
+          sets expectations on reply time. */}
+      {!company.availableNow && (
+        <View style={styles.unavailableNote}>
+          <Ionicons name="time-outline" size={15} color={colors.textMuted} />
+          <Text style={styles.unavailableNoteText}>
+            {company.name} isn't available right now. You can still request a quote, but replies may be slower.
+          </Text>
         </View>
-      </View>
+      )}
+    </>
+  );
 
-      <Modal visible={viewerIndex !== null} animationType="fade" onRequestClose={() => setViewerIndex(null)}>
-        <SafeAreaView style={styles.viewerContainer}>
-          <Pressable style={styles.viewerClose} onPress={() => setViewerIndex(null)} hitSlop={12}>
-            <Ionicons name="close" size={26} color="#fff" />
-          </Pressable>
-          {viewerIndex !== null && (
+  const current = viewerIndex !== null ? gallery[viewerIndex] : null;
+  const viewer = (
+    <Modal visible={viewerIndex !== null} animationType="fade" transparent={Platform.OS === 'web'} onRequestClose={() => setViewerIndex(null)}>
+      <SafeAreaView style={styles.viewerContainer}>
+        <Pressable style={styles.viewerClose} onPress={() => setViewerIndex(null)} hitSlop={12}>
+          <Ionicons name="close" size={26} color="#fff" />
+        </Pressable>
+        {Platform.OS === 'web' ? (
+          // The website shows one photo at a time with arrows. The swipe
+          // pager below needs a fixed page size the browser never gave it,
+          // which is why photos opened to a blank screen.
+          current ? (
+            <View style={styles.webViewer}>
+              <Image source={{ uri: current.url }} style={{ width: width - 160, height: height - 120 }} resizeMode="contain" />
+              {gallery.length > 1 && (
+                <>
+                  <Pressable
+                    style={[styles.viewerArrow, { left: 24 }]}
+                    onPress={() => setViewerIndex((i) => (i === null ? i : (i - 1 + gallery.length) % gallery.length))}
+                  >
+                    <Ionicons name="chevron-back" size={28} color="#fff" />
+                  </Pressable>
+                  <Pressable
+                    style={[styles.viewerArrow, { right: 24 }]}
+                    onPress={() => setViewerIndex((i) => (i === null ? i : (i + 1) % gallery.length))}
+                  >
+                    <Ionicons name="chevron-forward" size={28} color="#fff" />
+                  </Pressable>
+                  <Text style={styles.viewerCount}>
+                    {(viewerIndex ?? 0) + 1} / {gallery.length}
+                  </Text>
+                </>
+              )}
+            </View>
+          ) : null
+        ) : (
+          viewerIndex !== null && (
             <FlatList
               data={gallery}
               horizontal
@@ -201,16 +271,111 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
                 </View>
               )}
             />
-          )}
-        </SafeAreaView>
-      </Modal>
+          )
+        )}
+      </SafeAreaView>
+    </Modal>
+  );
+
+  if (isDesktop) {
+    // Computer layout: photo across the top, details on the left, and the
+    // business card with its buttons kept in view on the right.
+    return (
+      <View style={styles.container}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.xl * 2 }}>
+          {cover}
+          <View style={styles.desktopRow}>
+            <View style={styles.desktopMain}>{details}</View>
+            <View style={styles.desktopSide}>
+              {headCard}
+              <View style={styles.sideActions}>{actions}</View>
+            </View>
+          </View>
+        </ScrollView>
+        {viewer}
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
+        {cover}
+        <View style={styles.body}>
+          {headCard}
+          {details}
+        </View>
+      </ScrollView>
+
+      {/* Booking a slot outright is opt-in per business — most price the job
+          first. Where it is off, asking for a quote is the only route. */}
+      <View style={styles.bottomBar}>{actions}</View>
+
+      {viewer}
     </View>
   );
+}
+
+/**
+ * Width for one item in a row that adapts to how many items there are: a
+ * single photo or service gets half the row rather than a lonely sliver,
+ * two share it, and from there up to `max` sit side by side.
+ */
+function fitWidth(count: number, max: number, gap: number): any {
+  const perRow = Math.min(max, Math.max(2, count));
+  return `calc((100% - ${(perRow - 1) * gap}px) / ${perRow})`;
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   cover: { width: '100%', height: 200, backgroundColor: colors.surfaceAlt },
+  coverWrap: {},
+  coverWrapDesktop: {
+    height: 340,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    marginTop: spacing.lg,
+    backgroundColor: colors.background,
+  },
+  // No cover photo: a slim colour band instead of a big empty block.
+  coverWrapDesktopPlain: { height: 120 },
+  desktopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg, marginTop: spacing.lg },
+  desktopMain: { flex: 1, gap: spacing.md },
+  desktopSide: { width: 340, gap: spacing.md, position: 'sticky' as any, top: spacing.lg },
+  headCardDesktop: { ...shadow.card },
+  sideActions: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: spacing.md, ...shadow.card },
+  // Four photos across, filling the card, 4:3 like a camera photo.
+  galleryImageDesktop: { width: '100%', height: undefined, aspectRatio: 4 / 3 },
+  serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm + 4, marginTop: spacing.sm },
+  serviceTile: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 6,
+  },
+  serviceTileIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: colors.infoBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  serviceTileName: { fontSize: 14.5, fontWeight: '700', color: colors.text },
+  serviceTilePrice: { fontSize: 18, fontWeight: '800', color: colors.primary },
+  webViewer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  viewerArrow: {
+    position: 'absolute',
+    top: '50%',
+    width: 48,
+    height: 48,
+    marginTop: -24,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerCount: { position: 'absolute', bottom: spacing.lg, color: '#fff', fontSize: 14, fontWeight: '600' },
   body: { paddingHorizontal: spacing.md, marginTop: -36, gap: spacing.md },
   headCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: 10, ...shadow.raised },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
@@ -261,7 +426,7 @@ const styles = StyleSheet.create({
   },
   fromLabel: { fontSize: 11, color: colors.textMuted },
   fromPrice: { fontSize: 18, fontWeight: '800', color: colors.primary },
-  viewerContainer: { flex: 1, backgroundColor: '#000' },
+  viewerContainer: { flex: 1, backgroundColor: Platform.OS === 'web' ? 'rgba(0,0,0,0.92)' : '#000' },
   viewerClose: {
     position: 'absolute',
     top: spacing.lg,

@@ -19,6 +19,8 @@ export type Category = {
   description: string;
   status: CategoryStatus;
   groupId: CategoryGroupId;
+  // Businesses in this trade must upload a trade certificate before approval.
+  needsCertificate?: boolean;
 };
 
 export type ProposedCategory = {
@@ -276,7 +278,8 @@ export type CompanyProfile = {
   listingRejectionReason?: string;
 };
 
-// 'paused' is set by RockServ from the web app's admin side.
+// paused: hidden from customers by an admin, without touching the business's
+// other listings.
 export type ListingStatus = 'pending' | 'approved' | 'rejected' | 'paused';
 
 // A listing as the admin panel sees it: any business's, in any status.
@@ -336,6 +339,8 @@ export type BusinessDocument = {
   status: 'pending' | 'approved' | 'rejected';
   adminNote: string;
   uploadedAt: string;
+  // Insurance and certificates run out; the admin records the date when checking them.
+  expiresOn?: string;
 };
 
 export type ApplicationStatus = 'not_started' | 'pending' | 'approved' | 'rejected';
@@ -375,5 +380,54 @@ export type AdminBusiness = {
   commissionOwed: number;
   commissionPaid: number;
   flags: ComplaintFlag[];
+  // Round 9: Kylan's per-business override of the document checks.
+  vettingWaived: boolean;
+  pausedReason?: 'commission' | 'strikes' | null;
+  documents: { kind: DocumentKind; status: 'pending' | 'approved' | 'rejected'; expiresOn?: string }[];
+  strikes: number;
+};
+
+// A customer telling RockServ the business didn't turn up, or something went wrong.
+export type JobReportKind = 'no_show' | 'problem';
+export type JobReport = {
+  id: string;
+  requestId: string;
+  businessId?: string;
+  kind: JobReportKind;
+  reason: string;
+  details: string;
+  status: 'open' | 'upheld' | 'dismissed' | 'resolved';
+  adminNote: string;
+  createdAt: string;
+  // Filled in for the admin list.
+  caseNumber?: number;
+  companyName?: string;
+  customerName?: string;
+  jobValue?: number;
+};
+
+// What the business's "Your commission" card and the admin page show.
+export type CommissionSummary = {
+  rate: number | null;
+  freeUntil: string | null;
+  dueSince: string | null;
+  paused: boolean;
+  owed: number;
+  items: { requestId: string; caseNumber: number; jobValue: number; owed: number; listingName?: string }[];
+  // Round 10: the business's own free date (null = the launch date applies),
+  // and each listing's own rate and takings.
+  ownFreeUntil?: string | null;
+  listings: {
+    id: string;
+    name: string;
+    rate: number | null;
+    status: ListingStatus;
+    jobs: number;
+    jobValue: number;
+    monthValue: number;
+  }[];
+  cardCommission: number;
+  cashCommissionPaid: number;
+  strikes: number;
 };
 

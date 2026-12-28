@@ -16,8 +16,10 @@ import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
+import { useFormWidth } from '../../lib/layout';
 
 export default function TeamScreen() {
+  const formWidth = useFormWidth();
   const {
     employees,
     employeeSeats,
@@ -107,7 +109,7 @@ export default function TeamScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }, formWidth]}
       >
         <Text style={styles.title}>Your team</Text>
         <Text style={styles.subtitle}>

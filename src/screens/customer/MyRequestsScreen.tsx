@@ -1,17 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, EmptyState, StatusBadge } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { ChatModal } from '../../components/ChatModal';
+import { HelpMode, JobHelpSheet } from '../../components/JobHelpSheet';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
 import { CustomerTabParamList } from '../../navigation/types';
-import { JobPayment, ServiceRequest } from '../../types';
+import { JobPayment, JobReport, ServiceRequest } from '../../types';
+import { notify } from '../../utils/alert';
+import { useIsDesktop } from '../../lib/layout';
 import { colors, radius, spacing } from '../../theme';
 import { colorFromId } from '../../utils/color';
-import { notify } from '../../utils/alert';
 import { timeAgo, waitedLongEnoughForAlternative } from '../../utils/waiting';
 
 type MyRequestsRouteProp = RouteProp<CustomerTabParamList, 'MyRequests'>;
@@ -42,6 +44,7 @@ function shortDateTime(iso: string): string {
 }
 
 export default function MyRequestsScreen() {
+  const isDesktop = useIsDesktop();
   const {
     requests: allRequests,
     reviews,
@@ -51,7 +54,20 @@ export default function MyRequestsScreen() {
     refreshRequests,
     fetchPaymentsFor,
     categories,
+    businessListings,
+    cancelRequest,
+    reportJob,
+    fetchMyReports,
+    chatThreads,
   } = useApp();
+  // Cancel / didn't show up / report a problem, for one job at a time.
+  const [help, setHelp] = useState<{ mode: HelpMode; request: ServiceRequest } | null>(null);
+  const [myReports, setMyReports] = useState<JobReport[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      void fetchMyReports().then(setMyReports);
+    }, [fetchMyReports])
+  );
   const route = useRoute<MyRequestsRouteProp>();
   const navigation = useNavigation();
   const [filter, setFilter] = useState<Filter>('all');
@@ -157,7 +173,7 @@ export default function MyRequestsScreen() {
    * competes for the same glance, so only one action is ever primary — and
    * when money is owed, that is the one.
    */
-  function pendingAction(r: ServiceRequest): { label: string; kind: 'pay' | 'confirm' | 'rate' } | null {
+  function pendingAction(r: ServiceRequest): { label: string; kind: 'pay' | 'quote' | 'confirm' | 'rate' } | null {
     const paid = (payments.get(r.id) ?? []).filter((p) => p.status === 'paid');
     const depositPaid = !!r.depositPaidAt || paid.some((p) => p.kind === 'deposit');
     const balancePaid = paid.some((p) => p.kind === 'final');
@@ -168,15 +184,29 @@ export default function MyRequestsScreen() {
         const due = Math.max(0, Math.round((r.jobValue - already) * 100) / 100);
         if (due > 0) return { label: `Pay ${money(due)}`, kind: 'pay' };
       }
-      if (!r.customerConfirmed) return { label: 'Confirm it was done', kind: 'confirm' };
+      // Paying the final bill in the app already says the job is done, so
+      // only cash jobs still need the separate confirm step.
+      if (!r.customerConfirmed && !balancePaid) return { label: 'Confirm it was done', kind: 'confirm' };
       if (!reviews.some((rv) => rv.requestId === r.id)) return { label: 'Rate job', kind: 'rate' };
       return null;
     }
 
+    if (quoteWaiting(r)) {
+      return { label: 'View quote', kind: 'quote' };
+    }
     if (r.status !== 'declined' && r.quoteAccepted && r.depositAmount && !depositPaid) {
       return { label: `Pay ${money(r.depositAmount)} deposit`, kind: 'pay' };
     }
     return null;
+  }
+
+  /**
+   * There is a price to answer. A quote lives in the chat until it is accepted,
+   * so the newest message is what says one has been sent.
+   */
+  function quoteWaiting(r: ServiceRequest): boolean {
+    if (r.quoteAccepted || r.status === 'declined' || r.status === 'completed') return false;
+    return r.quotedAmount != null || chatThreads.some((t) => t.requestId === r.id && t.lastIsQuote);
   }
 
   /** Nobody has answered this yet, and the app should say so rather than imply it is normal. */
@@ -200,6 +230,14 @@ export default function MyRequestsScreen() {
     });
   }
 
+  /** Same business, job description already filled in from last time. */
+  function bookAgain(r: ServiceRequest) {
+    (navigation as any).navigate('Browse', {
+      screen: 'RequestQuote',
+      params: { companyId: r.companyId, prefillFromRequestId: r.id },
+    });
+  }
+
   /** The one line of status that sits under the business name. */
   function summaryLine(r: ServiceRequest): { icon: keyof typeof Ionicons.glyphMap; text: string; tone: string } {
     if (r.cancelledAt) {
@@ -207,6 +245,12 @@ export default function MyRequestsScreen() {
     }
     if (r.status === 'declined') {
       return { icon: 'close-circle-outline', text: 'Not taken on', tone: colors.danger };
+    }
+    if (r.status === 'completed') {
+      return { icon: 'checkmark-circle-outline', text: 'Job done', tone: colors.success };
+    }
+    if (quoteWaiting(r)) {
+      return { icon: 'pricetag-outline', text: 'Quote ready for you to accept', tone: colors.info };
     }
     if (r.scheduledFor) {
       return { icon: 'calendar-outline', text: shortDateTime(r.scheduledFor), tone: colors.success };
@@ -221,7 +265,7 @@ export default function MyRequestsScreen() {
         tone: waitedLongEnoughForAlternative(r.createdAt) ? colors.danger : colors.pending,
       };
     }
-    if (r.status === 'pending') {
+    if (r.status === 'pending' && !r.quoteAccepted) {
       return { icon: 'chatbubble-ellipses-outline', text: 'They have replied in the chat', tone: colors.info };
     }
     return { icon: 'hourglass-outline', text: 'Waiting for a time', tone: colors.pending };
@@ -238,6 +282,10 @@ export default function MyRequestsScreen() {
       <FlatList
         data={visible}
         keyExtractor={(item) => item.id}
+        // Two columns of cards on a computer, one on a phone.
+        key={isDesktop ? 'grid' : 'list'}
+        numColumns={isDesktop ? 2 : 1}
+        columnWrapperStyle={isDesktop ? { gap: spacing.md, alignItems: 'flex-start' } : undefined}
         contentContainerStyle={styles.list}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handlePullToRefresh} tintColor={colors.primary} />
@@ -288,12 +336,19 @@ export default function MyRequestsScreen() {
             .reduce((sum, p) => sum + p.amount, 0);
 
           return (
-            <View style={styles.card}>
+            <View style={[styles.card, isDesktop && styles.cardDesktop]}>
               {/* Who, and where it stands. Nothing else competes up here. */}
               <View style={styles.head}>
-                <View style={[styles.avatar, { backgroundColor: colorFromId(item.companyId) }]}>
-                  <Text style={styles.avatarText}>{initials(item.companyName)}</Text>
-                </View>
+                {(() => {
+                  const logo = businessListings.find((b) => b.id === item.companyId)?.coverPhotoUrl;
+                  return logo ? (
+                    <Image source={{ uri: logo }} style={styles.logo} />
+                  ) : (
+                    <View style={[styles.avatar, { backgroundColor: colorFromId(item.companyId) }]}>
+                      <Text style={styles.avatarText}>{initials(item.companyName)}</Text>
+                    </View>
+                  );
+                })()}
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.company} numberOfLines={1}>
                     {item.companyName}
@@ -353,16 +408,24 @@ export default function MyRequestsScreen() {
                 </View>
               ) : (
                 <View style={styles.actions}>
-                  {(item.status !== 'declined' || item.cancelledAt) && (
+                  {/* A finished job's next step is usually the next job, and the
+                      chat is still one tap away in the card's details. */}
+                  {item.status === 'completed' && !action ? (
+                    <View style={{ flex: 1 }}>
+                      <Button title="Book again" variant="outline" onPress={() => bookAgain(item)} />
+                    </View>
+                  ) : item.status !== 'declined' || item.cancelledAt ? (
                     <View style={{ flex: 1 }}>
                       <Button title="Chat" variant="outline" onPress={() => setChatRequestId(item.id)} />
                     </View>
-                  )}
+                  ) : null}
                   {action && (
                     <View style={{ flex: 1 }}>
                       <Button
                         title={action.label}
                         disabled={saving && action.kind === 'confirm'}
+                        // Paying is the one action that must never look switched off.
+                        variant={action.kind === 'pay' || action.kind === 'quote' ? 'accent' : 'primary'}
                         onPress={() => {
                           if (action.kind === 'rate') openReview(item.id);
                           else if (action.kind === 'confirm') handleConfirm(item.id);
@@ -498,10 +561,93 @@ export default function MyRequestsScreen() {
                     }
                     return rows.length > 0 ? <>{rows}</> : null;
                   })()}
+
+                  {/* The ways out when something goes wrong. Kept in the details
+                      so they are there when needed without crowding the card. */}
+                  {(() => {
+                    const open = myReports.filter((rep) => rep.requestId === item.id && rep.status === 'open');
+                    const canCancel = !item.cancelledAt && (item.status === 'pending' || item.status === 'accepted');
+                    const canNoShow =
+                      item.status === 'accepted' &&
+                      !!item.scheduledFor &&
+                      new Date(item.scheduledFor).getTime() < Date.now() &&
+                      !open.some((rep) => rep.kind === 'no_show');
+                    const canReport =
+                      !item.cancelledAt &&
+                      (item.status === 'accepted' || item.status === 'completed') &&
+                      !open.some((rep) => rep.kind === 'problem');
+                    if (!canCancel && !canNoShow && !canReport && open.length === 0) return null;
+                    return (
+                      <View style={styles.helpBox}>
+                        {open.length > 0 && (
+                          <View style={styles.detailRow}>
+                            <Ionicons name="shield-checkmark-outline" size={13} color={colors.info} />
+                            <Text style={[styles.detailMeta, { color: colors.info }]}>
+                              Reported to RockServ. We'll be in touch.
+                            </Text>
+                          </View>
+                        )}
+                        <View style={styles.helpLinks}>
+                          {canCancel && (
+                            <Pressable onPress={() => setHelp({ mode: 'cancel', request: item })} hitSlop={6}>
+                              <Text style={styles.helpLink}>{item.scheduledFor ? 'Cancel booking' : 'Cancel request'}</Text>
+                            </Pressable>
+                          )}
+                          {canNoShow && (
+                            <Pressable onPress={() => setHelp({ mode: 'no_show', request: item })} hitSlop={6}>
+                              <Text style={styles.helpLink}>Business didn't show up</Text>
+                            </Pressable>
+                          )}
+                          {canReport && (
+                            <Pressable onPress={() => setHelp({ mode: 'problem', request: item })} hitSlop={6}>
+                              <Text style={[styles.helpLink, { color: colors.danger }]}>Report a problem</Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })()}
                 </View>
               )}
             </View>
           );
+        }}
+      />
+
+      <JobHelpSheet
+        mode={help?.mode ?? null}
+        businessName={help?.request.companyName ?? ''}
+        isBooking={!!help?.request.scheduledFor}
+        scheduledFor={help?.request.scheduledFor}
+        depositPaid={
+          help
+            ? (payments.get(help.request.id) ?? [])
+                .filter((p) => p.status === 'paid' && p.kind === 'deposit')
+                .reduce((sum, p) => sum + p.amount, 0)
+            : 0
+        }
+        onClose={() => setHelp(null)}
+        onCancel={async () => {
+          if (!help) return undefined;
+          const { error, refunded, keptDeposit } = await cancelRequest(help.request.id);
+          if (error) return error;
+          notify(
+            'Cancelled',
+            refunded
+              ? `Your £${refunded.toFixed(2)} deposit is on its way back to your card.`
+              : keptDeposit
+              ? `${help.request.companyName} keeps the £${keptDeposit.toFixed(2)} deposit for the late cancellation.`
+              : `${help.request.companyName} has been told.`
+          );
+          return undefined;
+        }}
+        onReport={async (kind, reason, details) => {
+          if (!help) return undefined;
+          const { error } = await reportJob(help.request.id, kind, reason, details);
+          if (error) return error;
+          setMyReports(await fetchMyReports());
+          notify('Sent to RockServ', "Thanks for telling us. We'll look into it and get back to you.");
+          return undefined;
         }}
       />
 
@@ -518,6 +664,7 @@ export default function MyRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  cardDesktop: { flex: 1, maxWidth: '49.4%' },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   list: { padding: spacing.lg, paddingBottom: spacing.xl * 2, flexGrow: 1 },
   title: { fontSize: 25, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
@@ -543,6 +690,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   head: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  logo: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
   avatar: { width: 38, height: 38, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: colors.textInverse, fontWeight: '800', fontSize: 13, letterSpacing: 0.3 },
   company: { fontSize: 16, fontWeight: '800', color: colors.text },
@@ -597,6 +745,9 @@ const styles = StyleSheet.create({
   },
   expandButtonPressed: { opacity: 0.6 },
 
+  helpBox: { gap: 6, marginTop: 4, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  helpLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg, rowGap: 6 },
+  helpLink: { fontSize: 13, fontWeight: '700', color: colors.primary },
   details: { gap: 6, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm },
   detailLabel: {
     fontSize: 10.5,

@@ -17,7 +17,8 @@ import {
 } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { ChatMessageSender, ServiceRequest } from '../types';
-import { colors, radius, spacing } from '../theme';
+import { useIsDesktop } from '../lib/layout';
+import { colors, radius, shadow, spacing } from '../theme';
 import { notify } from '../utils/alert';
 import { blockedMessageFor } from '../utils/contactFilter';
 import { MIN_CARD_PAYMENT, tooSmallToCharge } from '../utils/money';
@@ -37,6 +38,7 @@ export function ChatModal({
   perspective: ChatMessageSender;
   readOnly?: boolean;
 }) {
+  const isDesktop = useIsDesktop();
   const {
     messages,
     sendMessage,
@@ -47,6 +49,8 @@ export function ChatModal({
     refreshRequests,
     subscribeToThread,
     subscribeToRequest,
+    chatThreads,
+    markChatRead,
   } = useApp();
   const [text, setText] = useState('');
   const [showQuoteForm, setShowQuoteForm] = useState(false);
@@ -81,6 +85,17 @@ export function ChatModal({
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
     [messages, request.id]
   );
+
+  // Opening the chat (and every new message while it is open) counts as read.
+  useEffect(() => {
+    if (visible && !readOnly) markChatRead(request.id);
+  }, [visible, readOnly, request.id, thread.length, markChatRead]);
+
+  // "Seen" under my last message once the other side has opened the chat since.
+  const otherLastReadAt = chatThreads.find((t) => t.requestId === request.id)?.otherLastReadAt;
+  const myLast = [...thread].reverse().find((m) => m.sender === perspective);
+  const seenId =
+    myLast && otherLastReadAt && new Date(otherLastReadAt) >= new Date(myLast.createdAt) ? myLast.id : null;
 
   const latestQuote = useMemo(() => [...thread].reverse().find((m) => m.kind === 'quote'), [thread]);
 
@@ -167,8 +182,17 @@ export function ChatModal({
   const showMaskNotice = !readOnly && request.type === 'quote' && !request.quoteAccepted;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
+    <Modal
+      visible={visible}
+      animationType={isDesktop ? 'fade' : 'slide'}
+      transparent={isDesktop}
+      onRequestClose={onClose}
+    >
+      {/* On a computer the chat is a window over the page, which blurs behind
+          it, instead of a full-screen sheet stretched across the monitor. */}
+      <View style={isDesktop ? styles.desktopBackdrop : { flex: 1 }}>
+      {isDesktop && <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close chat" />}
+      <SafeAreaView style={isDesktop ? styles.desktopWindow : styles.container}>
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>{otherPartyName}</Text>
@@ -247,6 +271,7 @@ export function ChatModal({
                   <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
                     <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{m.text}</Text>
                   </View>
+                  {m.id === seenId && <Text style={styles.seen}>Seen</Text>}
                 </View>
               );
             })}
@@ -307,12 +332,32 @@ export function ChatModal({
           )}
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
+  desktopBackdrop: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(11, 23, 48, 0.35)',
+    // react-native-web passes this through to CSS.
+    backdropFilter: 'blur(6px)',
+  } as any,
+  // A fixed-height window. No flex here: flex-basis would override the
+  // height and squash the window to nothing (the empty blur Kylan saw).
+  desktopWindow: {
+    backgroundColor: colors.surfaceAlt,
+    width: '100%',
+    maxWidth: 720,
+    height: '86%',
+    borderRadius: radius.xl,
+    overflow: 'hidden',
+    ...shadow.raised,
+  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -344,6 +389,7 @@ const styles = StyleSheet.create({
   bubbleTheirs: { backgroundColor: colors.surface, alignSelf: 'flex-start', borderWidth: 1, borderColor: colors.border },
   bubbleText: { fontSize: 14, color: colors.text, lineHeight: 19 },
   bubbleTextMine: { color: colors.textInverse },
+  seen: { fontSize: 11, color: colors.textMuted, marginTop: 2, marginRight: 4, alignSelf: 'flex-end' },
   imageBubble: { maxWidth: '70%', borderRadius: radius.md, padding: 4, marginBottom: 4 },
   chatImage: { width: 200, height: 200, borderRadius: radius.sm, backgroundColor: colors.surfaceAlt },
   quoteCard: { maxWidth: '80%', borderRadius: radius.md, padding: spacing.md, marginBottom: 4, borderWidth: 1, borderColor: colors.border },

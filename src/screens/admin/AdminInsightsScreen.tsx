@@ -1,9 +1,9 @@
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useMemo } from 'react';
-import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
-import { useApp } from '../../context/AppContext';
+import { COMMISSION_FREE_AT_LAUNCH, useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 
@@ -143,6 +143,8 @@ export default function AdminInsightsScreen() {
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
       <Text style={styles.title}>Insights</Text>
       <Text style={styles.subtitle}>Basic analytics across the platform</Text>
+
+      {!COMMISSION_FREE_AT_LAUNCH && <LaunchOfferCard />}
 
       <View style={styles.statGrid}>
         <Card style={styles.statCard}>
@@ -297,3 +299,68 @@ const styles = StyleSheet.create({
   conversionRateFlagged: { color: colors.danger, backgroundColor: 'rgba(220,38,38,0.08)' },
   busyFlaggedText: { color: colors.danger, fontWeight: '600' },
 });
+
+/**
+ * The commission-free launch period from the business agreement: no
+ * commission on jobs requested before this date. Kept in the database so the
+ * app, the database and Stripe all use the same date.
+ */
+function LaunchOfferCard() {
+  const { fetchCommissionFreeUntil, setCommissionFreeUntil } = useApp();
+  const [value, setValue] = React.useState('');
+  const [state, setState] = React.useState<'loading' | 'ready' | 'no-sql'>('loading');
+  React.useEffect(() => {
+    fetchCommissionFreeUntil().then((iso) => {
+      if (iso === undefined) return setState('no-sql');
+      setValue(iso ? iso.slice(0, 10) : '');
+      setState('ready');
+    });
+  }, [fetchCommissionFreeUntil]);
+
+  async function save() {
+    const v = value.trim();
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      notify('Check the date', 'Use the format 2027-02-28, or leave it blank for no free period.');
+      return;
+    }
+    // End of that day, Gibraltar time is close enough to UTC midnight +1.
+    const iso = v ? new Date(`${v}T23:59:59Z`).toISOString() : null;
+    const { error } = await setCommissionFreeUntil(iso);
+    if (error) notify('Not saved', error);
+    else notify('Saved', v ? `Jobs requested up to ${v} pay no commission.` : 'No commission-free period is set.');
+  }
+
+  return (
+    <Card style={{ marginBottom: spacing.md }}>
+      <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>Launch offer: commission-free until</Text>
+      <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>
+        {state === 'no-sql'
+          ? 'Could not load this. Try again in a moment.'
+          : 'Jobs requested before the end of this date pay no commission. Leave blank for none.'}
+      </Text>
+      {state === 'ready' && (
+        <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm, alignItems: 'center' }}>
+          <TextInput
+            value={value}
+            onChangeText={setValue}
+            placeholder="2027-02-28"
+            placeholderTextColor={colors.textFaint}
+            style={{
+              flex: 1,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: radius.md,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              fontSize: 15,
+              color: colors.text,
+            }}
+          />
+          <View style={{ width: 110 }}>
+            <Button title="Save" variant="outline" onPress={save} />
+          </View>
+        </View>
+      )}
+    </Card>
+  );
+}

@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+// Not react-native's own SafeAreaView: that one throws away `padding`, which
+// left the buttons touching the edges of the screen.
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, shadow, spacing } from '../../theme';

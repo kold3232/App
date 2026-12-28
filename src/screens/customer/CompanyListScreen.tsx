@@ -3,6 +3,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BusinessCard } from '../../components/BusinessCard';
+import { gridCardWidth, useGridColumns, useIsDesktop } from '../../lib/layout';
 import { Card, Chip, EmptyState, RatingBadge, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
@@ -18,6 +19,8 @@ type PriceFilter = 'any' | Company['priceRange'];
 const PRICE_FILTERS: PriceFilter[] = ['any', '£', '££', '£££'];
 
 export default function CompanyListScreen({ route, navigation }: Props) {
+  const isDesktop = useIsDesktop();
+  const columns = useGridColumns();
   const { categories, businessListings, requests } = useApp();
   const category = categories.find((c) => c.id === route.params.categoryId);
   const prefillFromRequestId = route.params.prefillFromRequestId;
@@ -55,6 +58,11 @@ export default function CompanyListScreen({ route, navigation }: Props) {
       <FlatList
         data={companies}
         keyExtractor={(item) => item.id}
+        // Two cards a row on a computer, one on a phone. The key forces a
+        // fresh list when the window crosses over, which FlatList requires.
+        key={`cols-${columns}`}
+        numColumns={columns}
+        columnWrapperStyle={isDesktop ? { gap: spacing.md } : undefined}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.header}>
@@ -115,10 +123,12 @@ export default function CompanyListScreen({ route, navigation }: Props) {
         }
         ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
         renderItem={({ item }) => (
+          <View style={isDesktop ? { flex: 1, maxWidth: gridCardWidth(columns) as any } : undefined}>
           <BusinessCard
             company={item}
             onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id, prefillFromRequestId })}
           />
+          </View>
         )}
       />
     </View>

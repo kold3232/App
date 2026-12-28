@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useMemo, useState } from 'react';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Chip, EmptyState, StatusBadge } from '../../components/ui';
 import { Screen } from '../../components/Screen';
@@ -9,6 +9,7 @@ import { ChatModal } from '../../components/ChatModal';
 import { LockedForPaymentSetup, PaymentSetupBanner } from '../../components/PaymentSetupGate';
 import { useApp } from '../../context/AppContext';
 import { ServiceRequest } from '../../types';
+import { useIsDesktop } from '../../lib/layout';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 import { callNumber, googleMapsUrl, openInMaps } from '../../utils/maps';
@@ -54,6 +55,7 @@ function awaitingDeposit(r: ServiceRequest): boolean {
 }
 
 export default function DashboardScreen() {
+  const isDesktop = useIsDesktop();
   const {
     requests: allRequests,
     updateRequestStatus,
@@ -68,6 +70,7 @@ export default function DashboardScreen() {
     assignRequestToEmployee,
     setRequestSchedule,
     refreshPaymentAccount,
+    chatThreads,
   } = useApp();
   const [filter, setFilter] = useState<Filter>('all');
   const [refreshing, setRefreshing] = useState(false);
@@ -89,6 +92,16 @@ export default function DashboardScreen() {
   const [jobValueInput, setJobValueInput] = useState('');
   const [saving, setSaving] = useState(false);
   const [chatRequestId, setChatRequestId] = useState<string | null>(null);
+  // Tapping a notification lands here with the job to open.
+  const route = useRoute<any>();
+  const nav = useNavigation<any>();
+  useEffect(() => {
+    const openRequestId = route.params?.openRequestId;
+    if (openRequestId) {
+      setChatRequestId(openRequestId);
+      nav.setParams({ openRequestId: undefined });
+    }
+  }, [route.params?.openRequestId, nav]);
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [assignNotes, setAssignNotes] = useState('');
   const [schedulingId, setSchedulingId] = useState<string | null>(null);
@@ -262,6 +275,10 @@ export default function DashboardScreen() {
       <FlatList
         data={visible}
         keyExtractor={(item) => item.id}
+        // Two columns of cards on a computer, one on a phone.
+        key={isDesktop ? 'grid' : 'list'}
+        numColumns={isDesktop ? 2 : 1}
+        columnWrapperStyle={isDesktop ? { gap: spacing.md, alignItems: 'flex-start' } : undefined}
         contentContainerStyle={styles.list}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={handlePullToRefresh} tintColor={colors.primary} />
@@ -313,6 +330,7 @@ export default function DashboardScreen() {
           const assignee = employees.find((e) => e.id === item.assignedEmployeeId);
 
           return (
+            <View style={isDesktop ? styles.cardDesktop : undefined}>
             <LockedForPaymentSetup>
               <View style={styles.card}>
                 <View style={styles.head}>
@@ -420,7 +438,14 @@ export default function DashboardScreen() {
                     <View style={styles.actions}>
                       {(item.status !== 'declined' || item.cancelledAt) && (
                         <View style={{ flex: 1 }}>
-                          <Button title="Chat" variant="outline" onPress={() => setChatRequestId(item.id)} />
+                          <Button
+                            title={(() => {
+                              const unread = chatThreads.find((t) => t.requestId === item.id)?.unread ?? 0;
+                              return unread > 0 ? `Chat · ${unread} new` : 'Chat';
+                            })()}
+                            variant="outline"
+                            onPress={() => setChatRequestId(item.id)}
+                          />
                         </View>
                       )}
 
@@ -606,6 +631,7 @@ export default function DashboardScreen() {
                 )}
               </View>
             </LockedForPaymentSetup>
+            </View>
           );
         }}
       />
@@ -618,6 +644,7 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  cardDesktop: { flex: 1, maxWidth: '49.4%' },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   list: { padding: spacing.lg, paddingBottom: spacing.xl * 2, flexGrow: 1 },
   title: { fontSize: 25, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },

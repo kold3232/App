@@ -7,6 +7,7 @@ import { Button, Card, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { useFormWidth } from '../../lib/layout';
 
 /**
  * Where a business connects itself to Stripe so customers can pay it in the
@@ -18,6 +19,7 @@ import { notify } from '../../utils/alert';
  * the account can take charges, actually decides anything.
  */
 export default function PaymentsScreen() {
+  const formWidth = useFormWidth();
   const { paymentAccount, startPaymentSetup, refreshPaymentAccount } = useApp();
   const [busy, setBusy] = useState(false);
 
@@ -78,7 +80,7 @@ export default function PaymentsScreen() {
 
   return (
     <Screen style={styles.container}>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
+      <ScrollView contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }, formWidth]}>
         <Text style={styles.title}>Payments</Text>
         <Text style={styles.subtitle}>
           Customers pay for the job in RockServ. Your money goes straight to your own account — RockServ never holds

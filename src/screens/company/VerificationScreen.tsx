@@ -9,6 +9,7 @@ import { useApp } from '../../context/AppContext';
 import { DocumentKind } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
+import { useFormWidth } from '../../lib/layout';
 
 const KINDS: { kind: DocumentKind; label: string; hint: string }[] = [
   { kind: 'insurance', label: 'Public liability insurance', hint: 'Your certificate of insurance.' },
@@ -42,6 +43,7 @@ const STATUS_COPY: Record<string, { label: string; blurb: string; tone: 'muted' 
 };
 
 export default function VerificationScreen() {
+  const formWidth = useFormWidth();
   const { myDocuments, myVerificationStatus, refreshMyDocuments, submitDocument, removeDocument } = useApp();
   const [uploading, setUploading] = useState<DocumentKind | null>(null);
 
@@ -90,7 +92,7 @@ export default function VerificationScreen() {
 
   return (
     <Screen style={styles.container}>
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
+      <ScrollView contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }, formWidth]}>
         <Text style={styles.title}>Verification</Text>
         <Text style={styles.subtitle}>
           Verified businesses carry a badge customers can see. Your documents are private — only the RockServ team

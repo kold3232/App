@@ -3,6 +3,8 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BusinessTile } from '../../components/BusinessCard';
+import { RowScroller } from '../../components/RowScroller';
+import { useGridColumns, useIsDesktop } from '../../lib/layout';
 import { NewBadge } from '../../components/ui';
 import { CATEGORY_GROUPS } from '../../data/categoryGroups';
 import { useApp } from '../../context/AppContext';
@@ -35,17 +37,27 @@ export default function CategoryListScreen({ navigation }: Props) {
   }, [q, businessListings, categories]);
   const matchingTrades = q ? categories.filter((c) => c.status === 'live' && c.name.toLowerCase().includes(q)) : [];
 
-  const featured = businessListings.slice(0, 6);
+  const isDesktop = useIsDesktop();
+  // A computer shows the cards in a grid, so it has room for two more.
+  // Two full rows on a computer: 4 across on a laptop, 5 on a wide screen.
+  const perRow = useGridColumns() === 3 ? 5 : 4;
+  const featured = businessListings.slice(0, isDesktop ? perRow * 2 : 6);
+  // With only a few businesses live, let them fill the row instead of
+  // leaving small cards and a gap on the right.
+  const featuredPerRow = Math.max(3, Math.min(perRow, featured.length));
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: spacing.xl }} keyboardShouldPersistTaps="handled">
-      <View style={styles.header}>
-        <View style={styles.locationPill}>
-          <Ionicons name="location-outline" size={13} color={colors.info} />
-          <Text style={styles.locationText}>Gibraltar</Text>
+      <View style={[styles.header, isDesktop && styles.heroDesktop]}>
+        <View style={[styles.locationPill, isDesktop && styles.heroPill]}>
+          <Ionicons name="location-outline" size={13} color={isDesktop ? '#CFE0FF' : colors.info} />
+          <Text style={[styles.locationText, isDesktop && { color: '#CFE0FF' }]}>Gibraltar</Text>
         </View>
-        <Text style={styles.title}>What do you need help with?</Text>
-        <View style={styles.search}>
+        <Text style={[styles.title, isDesktop && styles.heroTitle]}>What do you need help with?</Text>
+        {isDesktop && (
+          <Text style={styles.heroSub}>Checked local businesses. Get a quote, chat and pay, all in one place.</Text>
+        )}
+        <View style={[styles.search, isDesktop && styles.heroSearch]}>
           <Ionicons name="search-outline" size={18} color={colors.textMuted} />
           <TextInput
             style={styles.searchInput}
@@ -63,6 +75,16 @@ export default function CategoryListScreen({ navigation }: Props) {
             </Pressable>
           )}
         </View>
+        {isDesktop && !q && (
+          <View style={styles.heroChips}>
+            <Text style={styles.heroChipsLabel}>Popular:</Text>
+            {popular.map((c) => (
+              <Pressable key={c.id} style={styles.heroChip} onPress={() => navigation.navigate('CompanyList', { categoryId: c.id })}>
+                <Text style={styles.heroChipText}>{c.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
       </View>
 
       {q ? (
@@ -92,31 +114,37 @@ export default function CategoryListScreen({ navigation }: Props) {
         </View>
       ) : (
         <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          {!isDesktop && (
+          <RowScroller contentContainerStyle={styles.chips}>
             {popular.map((c) => (
               <Pressable key={c.id} style={styles.chip} onPress={() => navigation.navigate('CompanyList', { categoryId: c.id })}>
                 <Text style={styles.chipText}>{c.name}</Text>
               </Pressable>
             ))}
-          </ScrollView>
+          </RowScroller>
+          )}
 
-          <View style={styles.grid}>
+          {isDesktop && <Text style={[styles.sectionTitle, styles.desktopSectionTitle]}>Browse by type</Text>}
+          <View style={[styles.grid, isDesktop && styles.gridDesktop]}>
             {CATEGORY_GROUPS.map((group) => {
               const groupCategories = categories.filter((c) => c.groupId === group.id);
               const comingSoon = groupCategories.length > 0 && groupCategories.every((c) => c.status === 'coming-soon');
               return (
                 <Pressable
                   key={group.id}
-                  style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]}
+                  style={({ pressed }) => [styles.tile, isDesktop && styles.tileDesktop, pressed && { opacity: 0.85 }]}
                   onPress={() => navigation.navigate('CategoryGroup', { groupId: group.id })}
                 >
-                  <View style={styles.tileIcon}>
+                  <View style={[styles.tileIcon, isDesktop && { marginBottom: 0 }]}>
                     <Ionicons name={group.icon} size={22} color={comingSoon ? colors.textFaint : colors.info} />
                   </View>
-                  <Text style={[styles.tileName, comingSoon && { color: colors.textMuted }]}>{group.name}</Text>
-                  <Text style={styles.tileDescription} numberOfLines={1}>
-                    {comingSoon ? 'Coming soon' : group.description}
-                  </Text>
+                  <View style={isDesktop ? { flex: 1, gap: 2 } : { gap: 4 }}>
+                    <Text style={[styles.tileName, comingSoon && { color: colors.textMuted }]}>{group.name}</Text>
+                    <Text style={styles.tileDescription} numberOfLines={1}>
+                      {comingSoon ? 'Coming soon' : group.description}
+                    </Text>
+                  </View>
+                  {isDesktop && !comingSoon && <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />}
                 </Pressable>
               );
             })}
@@ -125,9 +153,9 @@ export default function CategoryListScreen({ navigation }: Props) {
           {featured.length > 0 && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>On RockServ</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md, paddingRight: spacing.lg }}>
+              <RowScroller contentContainerStyle={{ gap: spacing.md, paddingRight: isDesktop ? 0 : spacing.lg }}>
                 {featured.map((b) => (
-                  <Pressable key={b.id} style={styles.featureCard} onPress={() => navigation.navigate('CompanyDetail', { companyId: b.id })}>
+                  <Pressable key={b.id} style={[styles.featureCard, isDesktop && { width: `calc((100% - ${(featuredPerRow - 1) * spacing.md}px) / ${featuredPerRow})` as any }]} onPress={() => navigation.navigate('CompanyDetail', { companyId: b.id })}>
                     {b.coverPhotoUrl ? (
                       <Image source={{ uri: b.coverPhotoUrl }} style={styles.featureImage} resizeMode="cover" />
                     ) : (
@@ -146,7 +174,7 @@ export default function CategoryListScreen({ navigation }: Props) {
                     </View>
                   </Pressable>
                 ))}
-              </ScrollView>
+              </RowScroller>
             </View>
           )}
         </>
@@ -225,12 +253,48 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 6,
   },
+  heroDesktop: {
+    backgroundColor: colors.primary,
+    margin: spacing.lg,
+    marginBottom: 0,
+    borderRadius: radius.xl,
+    borderBottomWidth: 0,
+    paddingHorizontal: 40,
+    paddingTop: 36,
+    paddingBottom: 32,
+    gap: 14,
+  },
+  heroPill: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  heroTitle: { color: colors.textInverse, fontSize: 38 },
+  heroSub: { color: 'rgba(255,255,255,0.72)', fontSize: 16, marginTop: -6 },
+  heroSearch: { backgroundColor: colors.surface, height: 56, maxWidth: 720, borderWidth: 0 },
+  heroChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  heroChipsLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: '700', marginRight: 2 },
+  heroChip: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+  },
+  heroChipText: { color: colors.textInverse, fontSize: 13, fontWeight: '600' },
+  desktopSectionTitle: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg + 4 },
+  gridDesktop: { gap: spacing.md, justifyContent: 'flex-start', paddingTop: spacing.sm },
+  tileDesktop: {
+    width: `calc((100% - ${3 * spacing.md}px) / 4)` as any,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 18,
+  },
   tileName: { fontSize: 15, fontWeight: '700', color: colors.primary },
   tileDescription: { fontSize: 12, color: colors.textMuted },
   section: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, gap: spacing.sm },
   sectionTitle: { fontSize: 17, fontWeight: '800', color: colors.primary },
   featureCard: { width: 170, backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', ...shadow.card },
   featureImage: { width: '100%', height: 100 },
+  // Four to a row on a computer instead of a sideways strip.
   featureInitial: { color: '#FFFFFF', fontSize: 30, fontWeight: '800' },
   featureName: { fontSize: 14, fontWeight: '700', color: colors.primary },
   featureMeta: { fontSize: 12, color: colors.textMuted, flexShrink: 1 },
