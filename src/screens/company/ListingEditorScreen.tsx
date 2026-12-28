@@ -236,7 +236,7 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     if (!listingId) return;
     confirmAction(
       'Delete listing',
-      `This permanently removes "${profile.name || 'this listing'}" along with its photos, reviews and requests.`,
+      `This removes "${profile.name || 'this listing'}" and its photos for good. Past jobs and payments stay on record. You can’t delete it while a job is still open.`,
       'Delete',
       async () => {
         setDeleting(true);

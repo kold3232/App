@@ -361,6 +361,8 @@ export type AdminBusiness = {
   categoryIds: string[];
   applicationStatus: ApplicationStatus;
   businessStatus: AdminBusinessStatus;
+  // Set when the owner deleted their account. Kept for its jobs and payments.
+  closedAt?: string;
   submittedAt: string;
   rejectionReason: string;
   verificationStatus: VerificationStatus;

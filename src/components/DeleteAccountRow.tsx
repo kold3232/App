@@ -23,15 +23,15 @@ export function DeleteAccountRow() {
     confirmAction(
       'Delete your account?',
       'This is permanent. Your login, profile and contact details are erased and cannot be restored. ' +
-        'Completed jobs stay on record without your name attached, because they are the other party’s invoice. ' +
-        'If you run a business and still owe commission, settle that first.',
+        'Past jobs and payments stay on record, because they belong to the other side too. ' +
+        'You can’t delete your account while a job is still open or waiting to be paid.',
       'Delete permanently',
       async () => {
         setBusy(true);
         const { error } = await deleteMyAccount();
         setBusy(false);
-        // The most likely refusal by far is unpaid commission, and the message
-        // from the database already says exactly what is owed.
+        // The most likely refusal by far is a job that is still open, and the
+        // message from the database already says which one.
         if (error) notify('Could not delete your account', error);
       }
     );

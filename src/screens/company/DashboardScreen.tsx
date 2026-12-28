@@ -60,6 +60,7 @@ export default function DashboardScreen() {
     completeRequest,
     cancelJob,
     myListings,
+    myListingIds,
     businessAccount,
     refreshRequests,
     employees,
@@ -97,7 +98,6 @@ export default function DashboardScreen() {
   const activeEmployees = useMemo(() => employees.filter((e) => e.status === 'active'), [employees]);
   // A single account can hold both roles, and can now own several listings —
   // only show requests addressed to one of this business's own listings.
-  const myListingIds = useMemo(() => new Set(myListings.map((l) => l.id)), [myListings]);
   const requests = useMemo(
     () => allRequests.filter((r) => myListingIds.has(r.companyId)),
     [allRequests, myListingIds]

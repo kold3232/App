@@ -28,6 +28,11 @@ create function storage.foldername(name text) returns text[] language sql immuta
 
 create publication supabase_realtime;
 
+-- Who the Supabase dashboard is when it removes somebody's login.
+create role supabase_auth_admin nologin;
+grant usage on schema auth to supabase_auth_admin;
+grant select, delete on auth.users to supabase_auth_admin;
+
 grant usage on schema public, auth, storage to anon, authenticated, service_role;
 grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
 -- The same defaults Supabase sets: the API roles may touch tables, and row
