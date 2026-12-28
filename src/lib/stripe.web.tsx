@@ -121,8 +121,12 @@ export function StripeProvider({
   return (
     <StripeContext.Provider value={api}>
       {children}
+      {/* Only created when someone pays. Browsers stack these windows in the
+          order they were created, so one made when the app opened would sit
+          behind the chat the customer is paying from. */}
+      {visible && !!pending && (
       <Modal
-        visible={visible && !!pending}
+        visible
         transparent
         animationType="fade"
         onRequestClose={() => finish({ error: { code: 'Canceled', message: 'Cancelled' } })}
@@ -164,6 +168,7 @@ export function StripeProvider({
           </View>
         </View>
       </Modal>
+      )}
     </StripeContext.Provider>
   );
 }

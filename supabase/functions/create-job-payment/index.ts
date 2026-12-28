@@ -138,11 +138,26 @@ Deno.serve(async (req) => {
     const depositPaidAmount = Number(paidDeposit?.amount ?? 0);
     const depositPaidCommission = Number(paidDeposit?.commission ?? 0);
 
+    // A quote the customer has agreed to, with a deposit to pay before it is
+    // booked. Without one, this is a deposit asked for the old way.
+    const { data: waiting, error: waitingError } = await admin
+      .from('quote_acceptances')
+      .select('id, deposit_amount')
+      .eq('request_id', requestId)
+      .eq('status', 'waiting')
+      .maybeSingle();
+    if (waitingError) throw waitingError;
+    const agreed = kind === 'deposit' && !request.quote_accepted ? waiting : null;
+
     let amount: number;
     let commission: number;
     let description: string;
 
-    if (kind === 'deposit') {
+    if (agreed) {
+      amount = round2(Number(agreed.deposit_amount));
+      commission = round2(amount * MIN_COMMISSION_RATE);
+      description = `Deposit — ${listing.name ?? business.name ?? 'RockServ job'}`;
+    } else if (kind === 'deposit') {
       const deposit = Number(request.deposit_amount ?? 0);
       if (!deposit || deposit <= 0) {
         return jsonResponse({ error: 'No deposit has been requested on this job.' }, 409);
@@ -232,6 +247,9 @@ Deno.serve(async (req) => {
           prior.payment_method_types.join() === 'card' &&
           (prior.application_fee_amount ?? 0) === toPence(commission);
         if (reusable && prior.client_secret) {
+          // The same card screen can be for a newer quote with the same deposit.
+          const { error: linkError } = await admin.from('job_payments').update({ acceptance_id: agreed?.id ?? null }).eq('id', pending.id);
+          if (linkError) throw linkError;
           return jsonResponse(
             {
               clientSecret: prior.client_secret,
@@ -291,6 +309,7 @@ Deno.serve(async (req) => {
           toPence(commission),
           payments.filter((p) => p.kind === kind).length,
           pending?.stripe_payment_intent_id ?? 'none',
+          agreed?.id ?? 'none',
         ].join(':'),
       }
     );
@@ -298,21 +317,13 @@ Deno.serve(async (req) => {
     // Recorded before the sheet opens so the webhook always has a row to find.
     // A pending row with no payment behind it is harmless; a successful charge
     // with nothing to attach it to is not.
-    if (pending) {
-      await admin
-        .from('job_payments')
-        .update({ amount, commission, stripe_payment_intent_id: paymentIntent.id })
-        .eq('id', pending.id);
-    } else {
-      await admin.from('job_payments').insert({
-        request_id: requestId,
-        kind,
-        amount,
-        commission,
-        stripe_payment_intent_id: paymentIntent.id,
-        status: 'pending',
-      });
-    }
+    const saved = { amount, commission, stripe_payment_intent_id: paymentIntent.id, acceptance_id: agreed?.id ?? null };
+    const { error: savedError } = pending
+      ? await admin.from('job_payments').update(saved).eq('id', pending.id)
+      : await admin.from('job_payments').insert({ ...saved, request_id: requestId, kind, status: 'pending' });
+    // Nobody should be shown a card screen for a payment we have no record of.
+    // 23505 means a second tap at the same moment has just recorded this one.
+    if (savedError && savedError.code !== '23505') throw savedError;
 
     return jsonResponse(
       {

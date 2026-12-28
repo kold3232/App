@@ -8,6 +8,8 @@
 // instead.
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { emailAgreement } from '../_shared/agreements.ts';
+import { notifyAdmins, notifyUser } from '../_shared/notify.ts';
 import { refundInFull } from '../_shared/refund-in-full.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
@@ -96,7 +98,7 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
 
   const { data: payment, error: lookupError } = await admin
     .from('job_payments')
-    .select('id, request_id, kind, status')
+    .select('id, request_id, kind, amount, status, acceptance_id')
     .eq('stripe_payment_intent_id', intent.id)
     .maybeSingle();
   // Not being able to look is not the same as not finding it. Without this, a
@@ -113,12 +115,16 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     }
     return;
   }
-  if (payment.status === 'paid') return; // Stripe retries — second time is a no-op.
+  // Already given back. Stripe repeating itself must not turn it into a payment.
+  if (payment.status === 'refunded') return;
 
-  const { error: paidError } = await admin
-    .from('job_payments')
-    .update({ status: 'paid', paid_at: new Date().toISOString() })
-    .eq('id', payment.id);
+  // Stripe repeats itself. Marking it twice changes nothing, and everything
+  // below is safe to run again, which finishes the job if the first try died
+  // halfway through.
+  const { error: paidError } =
+    payment.status === 'paid'
+      ? { error: null }
+      : await admin.from('job_payments').update({ status: 'paid', paid_at: new Date().toISOString() }).eq('id', payment.id);
   // 23505 is the one-paid-per-kind index saying no. Anything else is a fault
   // on our side, so let Stripe try again rather than give the money back.
   if (paidError && paidError.code !== '23505') throw paidError;
@@ -141,7 +147,7 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
   // so the money goes straight back.
   const { data: job, error: jobError } = await admin
     .from('service_requests')
-    .select('cancelled_at')
+    .select('case_number, customer_id, listing_id, company_name, customer_display_name, cancelled_at, deposit_paid_at')
     .eq('id', payment.request_id)
     .maybeSingle();
   if (jobError) throw jobError;
@@ -162,11 +168,45 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
   }
   // A paid deposit unblocks the work. Recorded on the job so every screen that
   // has to decide whether it can proceed can read it without a second query.
-  if (payment.kind === 'deposit') {
-    await admin
+  if (payment.kind === 'deposit' && !payment.acceptance_id && !job?.deposit_paid_at) {
+    const { error } = await admin
       .from('service_requests')
       .update({ deposit_paid_at: new Date().toISOString() })
       .eq('id', payment.request_id);
+    if (error) throw error;
+    const { data: listing } = await admin.from('business_listings').select('business_id').eq('id', job?.listing_id).maybeSingle();
+    await notifyUser(
+      admin,
+      listing?.business_id,
+      'Deposit paid',
+      `${job?.customer_display_name || 'The customer'} paid the £${Number(payment.amount).toFixed(2)} deposit on Case #${job?.case_number}.`,
+      { requestId: payment.request_id, event: 'deposit_paid' }
+    );
+  }
+  // The deposit on a quote the customer agreed to. This is the moment the job
+  // is booked, and the business gets their phone number and address.
+  if (payment.kind === 'deposit' && payment.acceptance_id) {
+    const { data: outcome, error } = await admin.rpc('book_quote_acceptance', { p_acceptance: payment.acceptance_id });
+    if (error) throw error;
+    const caseLabel = `Case #${job?.case_number}`;
+    const deposit = `£${Number(payment.amount).toFixed(2)}`;
+    const data = { requestId: payment.request_id, event: 'quote_accepted' };
+    if (outcome === 'void') {
+      // A newer quote arrived, or the job closed, while they were paying.
+      await refundInFull(stripe, intent, `refund:${payment.id}`);
+      const { error: refundedError } = await admin
+        .from('job_payments')
+        .update({ status: 'refunded', refunded_at: new Date().toISOString() })
+        .eq('id', payment.id);
+      if (refundedError) throw refundedError;
+      await notifyUser(admin, job?.customer_id, 'Deposit refunded', `${job?.company_name} changed ${caseLabel} while you were paying, so your ${deposit} is on its way back. Open the chat to see where it stands.`, data);
+    } else if (outcome === 'booked') {
+      await emailAgreement(admin, payment.acceptance_id);
+      const { data: listing } = await admin.from('business_listings').select('business_id').eq('id', job?.listing_id).maybeSingle();
+      const who = job?.customer_display_name || 'The customer';
+      await notifyUser(admin, listing?.business_id, 'Quote accepted, deposit paid', `${who} accepted your quote for ${caseLabel} and paid the ${deposit} deposit. Their contact details are now unlocked.`, data);
+      await notifyAdmins(admin, 'RockServ activity', `${who} ↔ ${job?.company_name} · ${caseLabel}: quote accepted, deposit paid`, data);
+    }
   }
 }
 

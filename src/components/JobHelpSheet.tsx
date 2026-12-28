@@ -8,7 +8,6 @@ import { colors, radius, spacing } from '../theme';
 export type HelpMode = 'cancel' | 'no_show' | 'problem';
 
 const REASONS = ['Work not finished', 'Poor quality', 'Behaviour', 'Price changed', 'Damage', 'Something else'];
-const FREE_CANCEL_HOURS = 24;
 
 /**
  * One sheet for the three ways a customer can say a job has gone wrong:
@@ -50,7 +49,8 @@ export function JobHelpSheet({
 
   if (!mode) return null;
 
-  const late = !!scheduledFor && new Date(scheduledFor).getTime() - Date.now() < FREE_CANCEL_HOURS * 3600 * 1000;
+  // After the booked time work counts as started, and support handles it.
+  const started = !!scheduledFor && new Date(scheduledFor).getTime() <= Date.now();
   const money = (n: number) => `£${n.toFixed(2)}`;
 
   let title = '';
@@ -59,11 +59,11 @@ export function JobHelpSheet({
   if (mode === 'cancel') {
     title = isBooking ? 'Cancel this booking?' : 'Cancel this request?';
     body =
-      depositPaid <= 0
+      started
+        ? 'The booked time has passed. To cancel now, email support@rockserv.gi with your name, the business and the job.'
+        : depositPaid <= 0
         ? `Nothing has been paid, so there's no charge. ${businessName} will be told.`
-        : late
-        ? `The job is less than ${FREE_CANCEL_HOURS} hours away, so ${businessName} keeps your ${money(depositPaid)} deposit.`
-        : `Your ${money(depositPaid)} deposit will be refunded in full. Free cancellation ends ${FREE_CANCEL_HOURS} hours before the job.`;
+        : `Your ${money(depositPaid)} deposit will be refunded in full. ${businessName} will be told.`;
     action = isBooking ? 'Yes, cancel booking' : 'Yes, cancel request';
   } else if (mode === 'no_show') {
     title = `${businessName} didn't show up?`;
@@ -121,9 +121,11 @@ export function JobHelpSheet({
         <View style={{ flex: 1 }}>
           <Button title={mode === 'cancel' ? 'Keep it' : 'Back'} variant="secondary" onPress={onClose} />
         </View>
-        <View style={{ flex: 1.4 }}>
-          <Button title={action} variant={mode === 'cancel' ? 'danger' : 'primary'} onPress={submit} loading={busy} />
-        </View>
+        {!(mode === 'cancel' && started) && (
+          <View style={{ flex: 1.4 }}>
+            <Button title={action} variant={mode === 'cancel' ? 'danger' : 'primary'} onPress={submit} loading={busy} />
+          </View>
+        )}
       </View>
     </View>
   );

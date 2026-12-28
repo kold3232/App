@@ -14,11 +14,13 @@ import { notify as notifyAlert } from '../utils/alert';
 import { colorFromId } from '../utils/color';
 import {
   AdminBusiness,
+  Agreement,
   AdminListing,
   AdminBusinessStatus,
   ApplicationStatus,
   BusinessAccount,
   BusinessDocument,
+  BusinessLegal,
   BusySummaryRow,
   CalendarEntry,
   Category,
@@ -41,6 +43,7 @@ import {
   NewServiceRequest,
   PaymentAccountStatus,
   ProposedCategory,
+  QuoteTerms,
   RequestContact,
   Review,
   ServiceRequest,
@@ -193,9 +196,20 @@ type AppContextValue = {
   addReview: (requestId: string, companyId: string, rating: number, comment: string) => Promise<{ error?: string }>;
   messages: ChatMessage[];
   sendMessage: (requestId: string, sender: ChatMessageSender, text: string) => Promise<{ error?: string }>;
-  sendQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
+  sendQuote: (requestId: string, amount: number, deposit?: number) => Promise<{ error?: string }>;
   sendImageMessage: (requestId: string, sender: ChatMessageSender, imageUri: string) => Promise<{ error?: string }>;
-  acceptQuote: (requestId: string, amount: number) => Promise<{ error?: string }>;
+  fetchQuoteTerms: (requestId: string, quoteId: string) => Promise<{ terms?: QuoteTerms; error?: string }>;
+  // `terms` comes back when something changed while they were reading.
+  acceptQuote: (
+    requestId: string,
+    quoteId: string,
+    version: string,
+    ticked: number
+  ) => Promise<{ booked?: boolean; terms?: QuoteTerms; error?: string }>;
+  fetchAgreement: (requestId: string) => Promise<Agreement | null>;
+  // undefined until it has loaded, null when the business has not filled it in.
+  businessLegal: BusinessLegal | null | undefined;
+  saveBusinessLegal: (details: BusinessLegal) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
   addRequest: (input: NewServiceRequest) => Promise<string>;
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
@@ -208,7 +222,6 @@ type AppContextValue = {
   paymentAccount: PaymentAccountStatus;
   startPaymentSetup: () => Promise<{ error?: string }>;
   refreshPaymentAccount: () => Promise<void>;
-  requestDeposit: (requestId: string, amount: number) => Promise<{ error?: string }>;
   cancelDepositRequest: (requestId: string) => Promise<{ error?: string }>;
   fetchJobPayments: (requestId: string) => Promise<JobPayment[]>;
   fetchPaymentsFor: (requestIds: string[]) => Promise<Map<string, JobPayment[]>>;
@@ -299,7 +312,7 @@ type AppContextValue = {
   // Round 9. Commission: a business's own summary (or any, for an admin), and Pay now.
   fetchCommissionSummary: (businessId?: string) => Promise<CommissionSummary | null>;
   // Customer: cancel, and report a no-show or a problem.
-  cancelRequest: (requestId: string) => Promise<{ error?: string; refunded?: number; keptDeposit?: number }>;
+  cancelRequest: (requestId: string) => Promise<{ error?: string; refunded?: number }>;
   reportJob: (requestId: string, kind: JobReportKind, reason: string, details: string) => Promise<{ error?: string }>;
   fetchMyReports: () => Promise<JobReport[]>;
   // Admin: reports and vetting.
@@ -947,6 +960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       kind: row.kind,
       text: row.text ?? undefined,
       amount: row.amount ?? undefined,
+      depositAmount: row.deposit_amount ?? undefined,
       imageUri: row.image_uri ?? undefined,
       createdAt: row.created_at,
     }),
@@ -1363,26 +1377,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return {};
   }, []);
 
-  const requestDeposit = useCallback(
-    async (requestId: string, amount: number): Promise<{ error?: string }> => {
-      const { error } = await supabase
-        .from('service_requests')
-        .update({ deposit_amount: amount, deposit_requested_at: new Date().toISOString() })
-        .eq('id', requestId);
-      // The database enforces the bounds — more than nothing, no more than the
-      // job, and frozen once paid — so its message is the useful one.
-      if (error) return { error: error.message };
-      setRequests((prev) =>
-        prev.map((r) =>
-          r.id === requestId ? { ...r, depositAmount: amount, depositRequestedAt: new Date().toISOString() } : r
-        )
-      );
-      void sendPushForEvent(requestId, 'deposit_requested');
-      return {};
-    },
-    []
-  );
-
   const cancelDepositRequest = useCallback(async (requestId: string): Promise<{ error?: string }> => {
     const { error } = await supabase
       .from('service_requests')
@@ -1502,7 +1496,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // screen catch up, and it is safe if the webhook has not landed yet
       // because the job simply still reads as unpaid.
       await refreshRequests();
-      void sendPushForEvent(requestId, kind === 'deposit' ? 'deposit_paid' : 'job_paid');
+      // The server tells the business about a deposit, once Stripe has said so.
+      if (kind === 'final') void sendPushForEvent(requestId, 'job_paid');
       return {};
     },
     [initPaymentSheet, presentPaymentSheet, refreshRequests]
@@ -1576,10 +1571,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendQuote = useCallback(
-    async (requestId: string, amount: number) => {
+    async (requestId: string, amount: number, deposit?: number) => {
       const { data, error } = await supabase
         .from('chat_messages')
-        .insert({ request_id: requestId, sender: 'business', kind: 'quote', amount })
+        .insert({ request_id: requestId, sender: 'business', kind: 'quote', amount, deposit_amount: deposit ?? null })
         .select()
         .single();
       if (error) return { error: saveError(error) };
@@ -1660,25 +1655,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  // This is the moment the business earns the customer's contact details: the
-  // RLS policy on service_request_contacts keys off quote_accepted, so setting
-  // it here is what unlocks them. The business picks them up on its next
-  // refresh — the dashboard refreshes on focus.
-  const acceptQuote = useCallback(async (requestId: string, amount: number) => {
-    const acceptedAt = new Date().toISOString();
-    const { error } = await supabase
-      .from('service_requests')
-      .update({ quoted_amount: amount, quote_accepted: true, quote_accepted_at: acceptedAt })
-      .eq('id', requestId);
-    if (error) return { error: saveError(error) };
-    sendPushForEvent(requestId, 'quote_accepted');
-    setRequests((prev) =>
-      prev.map((r) =>
-        r.id === requestId ? { ...r, quotedAmount: amount, quoteAccepted: true, quoteAcceptedAt: acceptedAt } : r
-      )
-    );
-    return {};
+  const fetchQuoteTerms = useCallback(async (requestId: string, quoteId: string) => {
+    const { data, error } = await supabase.functions.invoke<QuoteTerms>('accept-quote', { body: { requestId, quoteId } });
+    if (error || !data) return { error: await edgeFunctionError(error, 'Could not load the quote. Please try again.') };
+    return { terms: data };
   }, []);
+
+  // Only the server can accept a quote. It checks the words are still the ones
+  // on the screen, keeps a copy, and unlocks the contact details. With a
+  // deposit that last part waits until Stripe says it has been paid.
+  const acceptQuote = useCallback(
+    async (requestId: string, quoteId: string, version: string, ticked: number) => {
+      const { data, error } = await supabase.functions.invoke<{ booked: boolean }>('accept-quote', {
+        body: { requestId, quoteId, version, ticked },
+      });
+      if (error) {
+        const fallback = 'Could not accept the quote. Please try again.';
+        try {
+          const body = await (error as { context?: Response }).context?.json();
+          return { error: (body?.error as string) ?? fallback, terms: body?.changed ? (body as QuoteTerms) : undefined };
+        } catch {
+          return { error: fallback };
+        }
+      }
+      if (data?.booked) await refreshRequests();
+      return { booked: !!data?.booked };
+    },
+    [refreshRequests]
+  );
+
+  const fetchAgreement = useCallback(async (requestId: string): Promise<Agreement | null> => {
+    const { data } = await supabase
+      .from('quote_acceptances')
+      .select('wording, accepted_at')
+      .eq('request_id', requestId)
+      .eq('status', 'booked')
+      .order('accepted_at', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    return data ? { wording: data.wording, acceptedAt: data.accepted_at } : null;
+  }, []);
+
+  const [businessLegal, setBusinessLegal] = useState<BusinessLegal | null | undefined>(undefined);
+  const businessId = businessAccount?.id;
+  useEffect(() => {
+    setBusinessLegal(undefined);
+    if (!businessId) return;
+    let current = true;
+    supabase
+      .from('business_legal_details')
+      .select('legal_name, address, phone, email')
+      .eq('business_id', businessId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        // Not being able to look is not the same as not having filled it in.
+        if (!current || error) return;
+        setBusinessLegal(data ? { legalName: data.legal_name, address: data.address, phone: data.phone, email: data.email } : null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [businessId]);
+
+  const saveBusinessLegal = useCallback(
+    async (details: BusinessLegal): Promise<{ error?: string }> => {
+      if (!businessId) return { error: NOT_SIGNED_IN };
+      const { error } = await supabase.from('business_legal_details').upsert({
+        business_id: businessId,
+        legal_name: details.legalName,
+        address: details.address,
+        phone: details.phone,
+        email: details.email,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) return { error: saveError(error) };
+      setBusinessLegal(details);
+      return {};
+    },
+    [businessId]
+  );
 
   const createListing = useCallback(
     async (profile: Omit<CompanyProfile, 'id'>) => {
@@ -2469,13 +2524,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const cancelRequest = useCallback(
     async (requestId: string) => {
-      const { data, error } = await supabase.functions.invoke<{ refunded?: number; keptDeposit?: number }>(
+      const { data, error } = await supabase.functions.invoke<{ refunded?: number }>(
         'cancel-request',
         { body: { requestId } }
       );
       if (error) return { error: await edgeFunctionError(error, 'Could not cancel. Please try again.') };
       await refreshRequests();
-      return { refunded: data?.refunded ?? 0, keptDeposit: data?.keptDeposit ?? 0 };
+      return { refunded: data?.refunded ?? 0 };
     },
     [refreshRequests]
   );
@@ -3057,7 +3112,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendMessage,
       sendQuote,
       sendImageMessage,
+      fetchQuoteTerms,
       acceptQuote,
+      fetchAgreement,
+      businessLegal,
+      saveBusinessLegal,
       requests,
       addRequest,
       updateRequestStatus,
@@ -3067,7 +3126,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,
-      requestDeposit,
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,
@@ -3203,7 +3261,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendMessage,
       sendQuote,
       sendImageMessage,
+      fetchQuoteTerms,
       acceptQuote,
+      fetchAgreement,
+      businessLegal,
+      saveBusinessLegal,
       requests,
       addRequest,
       updateRequestStatus,
@@ -3213,7 +3275,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       paymentAccount,
       startPaymentSetup,
       refreshPaymentAccount,
-      requestDeposit,
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,

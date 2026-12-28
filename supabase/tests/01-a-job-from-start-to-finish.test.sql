@@ -21,8 +21,9 @@ insert into public.chat_messages (request_id, sender, kind, amount) values ('f00
 select test.ok('the business can quote in the chat', exists (select 1 from public.chat_messages where request_id = 'f0000000-0000-0000-0000-000000000001' and kind = 'quote'));
 select test.ok('which counts as a reply', (select first_business_reply_at is not null from public.service_requests where id = 'f0000000-0000-0000-0000-000000000001'));
 
+select test.server();
+select public.record_quote_acceptance((select id from public.chat_messages where request_id = 'f0000000-0000-0000-0000-000000000001' and kind = 'quote'), test.who('ben'), 'What Ben saw', '{"I agree"}');
 select test.login('ben');
-update public.service_requests set quoted_amount = 85, quote_accepted = true, quote_accepted_at = now() where id = 'f0000000-0000-0000-0000-000000000001';
 select test.ok('the customer can accept the quote', (select quote_accepted and quoted_amount = 85 from public.service_requests where id = 'f0000000-0000-0000-0000-000000000001'));
 
 select test.login('plumber');

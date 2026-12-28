@@ -18,7 +18,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     heading: '4. Cancellations, no-shows and problems',
-    body: "Cancelling is free up to 24 hours before a booked job; after that the business may keep any deposit you paid. If a business doesn't turn up and RockServ confirms it, we refund what you paid in the app. For anything else, use \"Report a problem\" on the job and we'll help.",
+    body: "You can cancel for free at any time before the booked time, and anything you have paid is refunded in full. The same goes if the business cancels, or doesn't turn up and RockServ confirms it. After the booked time, email support@rockserv.gi to cancel. You also have a legal right to cancel within 14 days of accepting a quote, which is explained on the page where you accept it. For anything else, use \"Report a problem\" on the job and we'll help.",
   },
   {
     heading: '5. Businesses',
@@ -49,7 +49,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     heading: '2. What we collect',
-    body: "Account details (name, email, phone, password). For businesses: business name, trade, services, prices, photos, and ID, licence and insurance documents. Job requests (including photos you add), quotes, bookings, chat messages, reviews and any problem you report. Card payments are handled by Stripe; we don't see or store full card details. If you allow notifications, a device token so we can send them; otherwise we may email you about your bookings. Basic technical data to keep the app working and secure.",
+    body: "Account details (name, email, phone, password). For businesses: business name, legal name and address, trade, services, prices, photos, and ID, licence and insurance documents. Job requests (including photos you add), quotes, bookings, chat messages, reviews and any problem you report. Card payments are handled by Stripe; we don't see or store full card details. If you allow notifications, a device token so we can send them; otherwise we may email you about your bookings. Basic technical data to keep the app working and secure.",
   },
   {
     heading: '3. Why we use it',
@@ -57,7 +57,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
   },
   {
     heading: '4. Who we share it with',
-    body: 'Only where needed: between a customer and the business they book, with Stripe for payments, with our hosting, email and app providers, and with authorities where the law requires it. We never sell your data.',
+    body: 'Only where needed: between a customer and the business they book (when a business sends you a quote, that includes its legal name, address, phone and email), with Stripe for payments, with our hosting, email and app providers, and with authorities where the law requires it. We never sell your data.',
   },
   {
     heading: '5. How long we keep it',

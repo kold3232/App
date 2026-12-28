@@ -629,14 +629,12 @@ export default function MyRequestsScreen() {
         onClose={() => setHelp(null)}
         onCancel={async () => {
           if (!help) return undefined;
-          const { error, refunded, keptDeposit } = await cancelRequest(help.request.id);
+          const { error, refunded } = await cancelRequest(help.request.id);
           if (error) return error;
           notify(
             'Cancelled',
             refunded
               ? `Your £${refunded.toFixed(2)} deposit is on its way back to your card.`
-              : keptDeposit
-              ? `${help.request.companyName} keeps the £${keptDeposit.toFixed(2)} deposit for the late cancellation.`
               : `${help.request.companyName} has been told.`
           );
           return undefined;

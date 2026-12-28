@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
     const { data: request } = await admin
       .from('service_requests')
       .select(
-        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount'
+        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount, quote_accepted, deposit_paid_at'
       )
       .eq('id', requestId)
       .maybeSingle();
@@ -242,6 +242,7 @@ Deno.serve(async (req) => {
           : `${listingName} sent you a quote for ${caseLabel}.`;
         break;
       case 'quote_accepted':
+        if (!request.quote_accepted) return ok({ ok: false, reason: 'not accepted' });
         recipientId = businessId;
         title = 'Quote accepted';
         body = `${customerLabel} accepted your quote for ${caseLabel}. Their contact details are now unlocked.`;
@@ -305,6 +306,9 @@ Deno.serve(async (req) => {
           : `${listingName} asked for a deposit on ${caseLabel}.`;
         break;
       case 'deposit_paid':
+        // An older app says this when the card goes through. Stripe says it
+        // properly, in stripe-webhook, and only then has it been paid.
+        if (!request.deposit_paid_at) return ok({ ok: false, reason: 'not paid' });
         recipientId = businessId;
         title = 'Deposit paid';
         body = request.deposit_amount
