@@ -109,8 +109,8 @@ export default function PaymentsScreen() {
           />
           <Step
             icon="hammer-outline"
-            title="Do the job, then mark it complete"
-            body="The customer is asked to pay once you say the work is done — never before."
+            title="Do the job, then press Job done"
+            body="The customer is asked to pay the rest once you say the work is done. You can charge less than you quoted, but not more. For extra work, send a second quote."
           />
           <Step
             icon="cash-outline"

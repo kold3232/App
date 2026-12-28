@@ -39,6 +39,8 @@ export function JobPaymentBar({
 
   const [payments, setPayments] = useState<JobPayment[]>([]);
   const [busy, setBusy] = useState(false);
+  // Paid on this phone, but Stripe has not told the server yet.
+  const [confirming, setConfirming] = useState(false);
 
   const load = useCallback(async () => {
     setPayments(await fetchJobPayments(request.id));
@@ -48,6 +50,20 @@ export function JobPaymentBar({
   useEffect(() => {
     void load();
   }, [load, request.depositPaidAt]);
+
+  // The card going through is not the last word: Stripe has to confirm it. Until
+  // then there must be no Pay button to press a second time.
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = setInterval(() => void load(), 2000);
+    const giveUp = setTimeout(() => setConfirming(false), 60000);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(giveUp);
+    };
+  }, [confirming, load]);
+  const paidCount = payments.filter((p) => p.status === 'paid').length;
+  useEffect(() => setConfirming(false), [paidCount]);
 
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
@@ -66,13 +82,7 @@ export function JobPaymentBar({
       notify('Payment not taken', error);
       return;
     }
-    await load();
-    notify(
-      'Paid',
-      kind === 'deposit'
-        ? 'Your deposit has been sent. It comes off the final bill.'
-        : 'Thanks — the job is paid in full.'
-    );
+    setConfirming(true);
   }
 
   function handleRefund(payment: JobPayment) {
@@ -122,7 +132,11 @@ export function JobPaymentBar({
         )}
         {paidFinal && <Row icon="checkmark-circle" tone="good" label="Paid in full" />}
 
-        {canPayDeposit && !readOnly && (
+        {confirming && (canPayDeposit || canPayBalance) && (
+          <Row icon="hourglass-outline" tone="info" label="Payment sent" detail="Waiting a moment for Stripe to confirm it." />
+        )}
+
+        {canPayDeposit && !readOnly && !confirming && (
           <>
             <Row
               icon="shield-outline"
@@ -139,7 +153,7 @@ export function JobPaymentBar({
           </>
         )}
 
-        {canPayBalance && !readOnly && (
+        {canPayBalance && !readOnly && !confirming && (
           <>
             <Row
               icon="briefcase-outline"

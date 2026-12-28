@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
     const { data: request } = await admin
       .from('service_requests')
       .select(
-        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount, quote_accepted, deposit_paid_at'
+        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount, quote_accepted, deposit_paid_at, open_quote_amount, job_value'
       )
       .eq('id', requestId)
       .maybeSingle();
@@ -237,8 +237,9 @@ Deno.serve(async (req) => {
       case 'quote_sent':
         recipientId = customerId;
         title = 'You have a quote';
-        body = request.quoted_amount
-          ? `${listingName} quoted £${Number(request.quoted_amount).toFixed(2)} for ${caseLabel}.`
+        if (request.quote_accepted) title = 'Quote for extra work';
+        body = request.open_quote_amount
+          ? `${listingName} quoted £${Number(request.open_quote_amount).toFixed(2)} for ${request.quote_accepted ? 'extra work on ' : ''}${caseLabel}. Open the chat to read it.`
           : `${listingName} sent you a quote for ${caseLabel}.`;
         break;
       case 'quote_accepted':
@@ -277,11 +278,17 @@ Deno.serve(async (req) => {
         title = 'New job assigned to you';
         body = `${caseLabel} · ${request.category_name}.`;
         break;
-      case 'job_completed':
+      case 'job_completed': {
+        const { data: paid } = await admin.from('job_payments').select('amount').eq('request_id', requestId).eq('status', 'paid');
+        const due = Number(request.job_value ?? 0) - (paid ?? []).reduce((sum: number, p: { amount: number }) => sum + Number(p.amount), 0);
         recipientId = customerId;
-        title = 'Job marked complete';
-        body = `${listingName} marked ${caseLabel} as done. Confirm it in the app.`;
+        title = 'Your job is done';
+        body =
+          due > 0
+            ? `${listingName} has finished ${caseLabel}. Open the app to pay £${due.toFixed(2)}.`
+            : `${listingName} has finished ${caseLabel}. There is nothing left to pay.`;
         break;
+      }
       case 'job_cancelled': {
         const { data: refunded } = await admin
           .from('job_payments')

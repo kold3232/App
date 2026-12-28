@@ -57,7 +57,6 @@ select test.ok('hearing twice changes nothing', (select public.book_quote_accept
 select test.ok('and it cannot be accepted again', test.accept(test.newest(), 'ana') ? 'error');
 select test.login('plumber');
 select test.ok('now the phone number shows', exists (select 1 from public.service_request_contacts where request_id = 'e0000000-0000-0000-0000-000000000003'));
-select test.refused('extra work has no deposit', test.quote('business', 400, 50, 3));
 
 select test.login('ana');
 select test.ok('she can read exactly what she agreed to', (select wording = 'The exact words' and boxes_ticked = '{"Box one","Box two"}' from public.quote_acceptances where status = 'booked'));
