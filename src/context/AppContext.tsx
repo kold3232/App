@@ -56,7 +56,11 @@ const STORAGE_KEYS = {
 };
 
 // Flat commission structure: 10% on jobs of £500 or less, 5% above £500.
-export const COMMISSION_RATE = (jobValue: number) => (jobValue > 500 ? 0.05 : 0.1);
+// At launch every business has its first month free, so nobody owes commission.
+// The server (create-job-payment) is what actually decides what is taken.
+const COMMISSION_FREE_AT_LAUNCH = true;
+export const COMMISSION_RATE = (jobValue: number) =>
+  COMMISSION_FREE_AT_LAUNCH ? 0 : jobValue > 500 ? 0.05 : 0.1;
 
 // Where Supabase sends someone after they tap the reset link in their email.
 // Must also be listed under Authentication -> URL Configuration -> Redirect

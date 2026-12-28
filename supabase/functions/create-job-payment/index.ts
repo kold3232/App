@@ -22,7 +22,12 @@ const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
 // Mirrors COMMISSION_RATE in src/context/AppContext.tsx. Kept as a copy on
 // purpose: this is the one that decides what is actually taken, and it must
 // not be able to change because somebody edited a screen.
-const commissionRate = (jobValue: number) => (jobValue > 500 ? 0.05 : 0.1);
+//
+// At launch every business has its first month free, so nobody owes
+// commission. To switch it on later, set this back to false.
+const COMMISSION_FREE_AT_LAUNCH = true;
+const commissionRate = (jobValue: number) =>
+  COMMISSION_FREE_AT_LAUNCH ? 0 : jobValue > 500 ? 0.05 : 0.1;
 
 // A deposit is taken before anyone knows what the job will actually come to,
 // so its share of the commission is charged at the lowest rate the job could
@@ -31,7 +36,7 @@ const commissionRate = (jobValue: number) => (jobValue > 500 ? 0.05 : 0.1);
 // the fee already taken cannot be given back out of a later application fee.
 // The overcharge would come out of the business's pocket, so we err the other
 // way and let the balance true it up.
-const MIN_COMMISSION_RATE = 0.05;
+const MIN_COMMISSION_RATE = COMMISSION_FREE_AT_LAUNCH ? 0 : 0.05;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const toPence = (n: number) => Math.round(n * 100);
@@ -216,7 +221,7 @@ Deno.serve(async (req) => {
           prior.amount === toPence(amount) &&
           // One opened before payments were card only is replaced, not reused.
           prior.payment_method_types.join() === 'card' &&
-          prior.application_fee_amount === toPence(commission);
+          (prior.application_fee_amount ?? 0) === toPence(commission);
         if (reusable && prior.client_secret) {
           return jsonResponse(
             {
@@ -245,7 +250,9 @@ Deno.serve(async (req) => {
       {
       amount: toPence(amount),
       currency: 'gbp',
-      application_fee_amount: toPence(commission),
+      // Left out entirely when there is no commission; Stripe rejects or
+      // mishandles a zero application fee on some account setups.
+      ...(toPence(commission) > 0 ? { application_fee_amount: toPence(commission) } : {}),
       transfer_data: { destination: business.stripe_account_id },
       // The business is the one selling the work, so it is the merchant of
       // record: its name goes on the customer's statement and the contract is
