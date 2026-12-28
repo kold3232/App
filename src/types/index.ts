@@ -129,7 +129,10 @@ export type ServiceRequest = {
   commission?: number;
   commissionPaid?: boolean;
   customerConfirmed?: boolean;
+  // The price agreed so far, extra work included.
   quotedAmount?: number;
+  // A quote the customer has not answered yet.
+  openQuoteAmount?: number;
   quoteAccepted?: boolean;
   quoteAcceptedAt?: string;
   // When the business has actually put this job in the diary. Distinct from
@@ -254,6 +257,8 @@ export type ChatMessage = {
   amount?: number;
   // On a quote: what has to be paid up front, if anything.
   depositAmount?: number;
+  // A quote for more work on a job already agreed. `text` says what.
+  extra?: boolean;
   imageUri?: string;
   createdAt: string;
 };
@@ -267,7 +272,7 @@ export type QuoteTerms = {
 };
 
 /** The words a customer agreed to, kept from the moment they accepted. */
-export type Agreement = { wording: string; acceptedAt: string };
+export type Agreement = { quoteId: string; wording: string; acceptedAt: string };
 
 /** Who a customer is really hiring. Shown when they come to accept a quote. */
 export type BusinessLegal = { legalName: string; address: string; phone: string; email: string };

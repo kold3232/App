@@ -157,8 +157,6 @@ export type ChatThread = {
   requestId: string;
   lastMessageAt: string;
   lastMessageText: string;
-  /** The newest message is a quote, so the customer has a price to answer. */
-  lastIsQuote: boolean;
   lastSender: 'customer' | 'business';
   unread: number;
   // When the other side last opened the chat, for the "Seen" tick.
@@ -196,7 +194,7 @@ type AppContextValue = {
   addReview: (requestId: string, companyId: string, rating: number, comment: string) => Promise<{ error?: string }>;
   messages: ChatMessage[];
   sendMessage: (requestId: string, sender: ChatMessageSender, text: string) => Promise<{ error?: string }>;
-  sendQuote: (requestId: string, amount: number, deposit?: number) => Promise<{ error?: string }>;
+  sendQuote: (requestId: string, amount: number, more?: { deposit?: number; extraWork?: string }) => Promise<{ error?: string }>;
   sendImageMessage: (requestId: string, sender: ChatMessageSender, imageUri: string) => Promise<{ error?: string }>;
   fetchQuoteTerms: (requestId: string, quoteId: string) => Promise<{ terms?: QuoteTerms; error?: string }>;
   // `terms` comes back when something changed while they were reading.
@@ -206,7 +204,7 @@ type AppContextValue = {
     version: string,
     ticked: number
   ) => Promise<{ booked?: boolean; terms?: QuoteTerms; error?: string }>;
-  fetchAgreement: (requestId: string) => Promise<Agreement | null>;
+  fetchAgreements: (requestId: string) => Promise<Agreement[]>;
   // undefined until it has loaded, null when the business has not filled it in.
   businessLegal: BusinessLegal | null | undefined;
   saveBusinessLegal: (details: BusinessLegal) => Promise<{ error?: string }>;
@@ -858,6 +856,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       commissionPaid: !!row.commission_paid,
       customerConfirmed: !!row.customer_confirmed,
       quotedAmount: row.quoted_amount ?? undefined,
+      openQuoteAmount: row.open_quote_amount ?? undefined,
       quoteAccepted: !!row.quote_accepted,
       quoteAcceptedAt: row.quote_accepted_at ?? undefined,
       scheduledFor: row.scheduled_for ?? undefined,
@@ -926,7 +925,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : row.last_message_kind === 'quote'
               ? 'Sent a quote'
               : (row.last_message_text ?? ''),
-        lastIsQuote: row.last_message_kind === 'quote',
         lastSender: row.last_sender,
         unread: Number(row.unread_count ?? 0),
         otherLastReadAt: row.other_last_read_at ?? undefined,
@@ -961,6 +959,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       text: row.text ?? undefined,
       amount: row.amount ?? undefined,
       depositAmount: row.deposit_amount ?? undefined,
+      extra: !!row.extra,
       imageUri: row.image_uri ?? undefined,
       createdAt: row.created_at,
     }),
@@ -1571,10 +1570,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const sendQuote = useCallback(
-    async (requestId: string, amount: number, deposit?: number) => {
+    async (requestId: string, amount: number, more: { deposit?: number; extraWork?: string } = {}) => {
       const { data, error } = await supabase
         .from('chat_messages')
-        .insert({ request_id: requestId, sender: 'business', kind: 'quote', amount, deposit_amount: deposit ?? null })
+        .insert({ request_id: requestId, sender: 'business', kind: 'quote', amount, deposit_amount: more.deposit ?? null, text: more.extraWork ?? null })
         .select()
         .single();
       if (error) return { error: saveError(error) };
@@ -1684,16 +1683,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshRequests]
   );
 
-  const fetchAgreement = useCallback(async (requestId: string): Promise<Agreement | null> => {
+  const fetchAgreements = useCallback(async (requestId: string): Promise<Agreement[]> => {
     const { data } = await supabase
       .from('quote_acceptances')
-      .select('wording, accepted_at')
+      .select('quote_id, wording, accepted_at')
       .eq('request_id', requestId)
-      .eq('status', 'booked')
-      .order('accepted_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    return data ? { wording: data.wording, acceptedAt: data.accepted_at } : null;
+      .eq('status', 'booked');
+    return (data ?? []).map((row) => ({ quoteId: row.quote_id, wording: row.wording, acceptedAt: row.accepted_at }));
   }, []);
 
   const [businessLegal, setBusinessLegal] = useState<BusinessLegal | null | undefined>(undefined);
@@ -3114,7 +3110,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendImageMessage,
       fetchQuoteTerms,
       acceptQuote,
-      fetchAgreement,
+      fetchAgreements,
       businessLegal,
       saveBusinessLegal,
       requests,
@@ -3263,7 +3259,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       sendImageMessage,
       fetchQuoteTerms,
       acceptQuote,
-      fetchAgreement,
+      fetchAgreements,
       businessLegal,
       saveBusinessLegal,
       requests,

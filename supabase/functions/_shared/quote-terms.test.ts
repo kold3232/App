@@ -56,3 +56,13 @@ Deno.test('the version changes with the smallest change', async () => {
   same(await termsVersion(quoteTerms({ ...facts }, now)), one);
   if ((await termsVersion(quoteTerms({ ...facts, amount: 1500.01 }, now))) === one) throw new Error('it did not');
 });
+
+Deno.test('extra work says what it is, what it adds and the new total', () => {
+  const t = quoteTerms({ ...facts, amount: 300, deposit: null, extra: { description: 'Second radiator', alreadyAgreed: 1500, depositPaid: 375 } }, now);
+  same(t.sections[1].lines, [
+    'Extra work on Plumbers: New boiler',
+    'Second radiator: £300, on top of the £1,500 you already agreed. The job is now £1,800 in total.',
+    "You pay £1,425 in the app when the job is done. The price can't go up unless you approve it.",
+  ]);
+  same(t.button, 'Accept and agree to pay £300 more');
+});

@@ -46,7 +46,7 @@ export function ChatModal({
     sendMessage,
     sendQuote,
     sendImageMessage,
-    fetchAgreement,
+    fetchAgreements,
     businessLegal,
     paymentAccount,
     refreshMessages,
@@ -60,9 +60,10 @@ export function ChatModal({
   const [showQuoteForm, setShowQuoteForm] = useState(false);
   const [quoteAmount, setQuoteAmount] = useState('');
   const [depositAmount, setDepositAmount] = useState('');
+  const [extraWork, setExtraWork] = useState('');
   // What fills the window instead of the conversation, if anything.
-  const [page, setPage] = useState<{ kind: 'accept'; quoteId: string } | { kind: 'agreed' } | { kind: 'details' } | null>(null);
-  const [agreement, setAgreement] = useState<Agreement | null>(null);
+  const [page, setPage] = useState<{ kind: 'accept'; quoteId: string } | { kind: 'agreed'; agreement: Agreement } | { kind: 'details' } | null>(null);
+  const [agreements, setAgreements] = useState<Agreement[]>([]);
   const [sendingImage, setSendingImage] = useState(false);
   const [savingQuote, setSavingQuote] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -130,13 +131,13 @@ export function ChatModal({
   useEffect(() => {
     if (!visible || !request.quoteAccepted) return;
     let current = true;
-    fetchAgreement(request.id).then((found) => {
-      if (current) setAgreement(found);
+    fetchAgreements(request.id).then((found) => {
+      if (current) setAgreements(found);
     });
     return () => {
       current = false;
     };
-  }, [visible, request.id, request.quoteAccepted, fetchAgreement]);
+  }, [visible, request.id, request.quoteAccepted, request.quotedAmount, fetchAgreements]);
 
   const parseAmount = (typed: string) => parseFloat(typed.replace(/[£,\s]/g, ''));
   // Extra work on a job already agreed has no deposit, and one could not be
@@ -173,8 +174,21 @@ export function ChatModal({
       notify('Too small to charge', tooSmallToCharge('a deposit'));
       return;
     }
+    if (request.quoteAccepted && extraWork.trim().length < 3) {
+      notify('Say what it is', 'Describe the extra work, so the customer knows what they are agreeing to.');
+      return;
+    }
+    const blocked = request.quoteAccepted ? blockedMessageFor(extraWork) : null;
+    if (blocked) {
+      notify('Keep it in the app', blocked);
+      return;
+    }
     setSavingQuote(true);
-    const { error } = await sendQuote(request.id, value, deposit || undefined);
+    const { error } = await sendQuote(
+      request.id,
+      value,
+      request.quoteAccepted ? { extraWork: extraWork.trim() } : { deposit: deposit || undefined }
+    );
     setSavingQuote(false);
     if (error) {
       notify('Quote not sent', error);
@@ -182,6 +196,7 @@ export function ChatModal({
     }
     setQuoteAmount('');
     setDepositAmount('');
+    setExtraWork('');
     setShowQuoteForm(false);
   }
 
@@ -248,10 +263,10 @@ export function ChatModal({
         </View>
 
         {page?.kind === 'accept' && <AcceptQuote request={request} quoteId={page.quoteId} onClose={closePage} />}
-        {page?.kind === 'agreed' && agreement && (
+        {page?.kind === 'agreed' && (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.agreed}>
-            <Text style={styles.agreedWhen}>Accepted {new Date(agreement.acceptedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}</Text>
-            <Text style={styles.agreedText} selectable>{agreement.wording}</Text>
+            <Text style={styles.agreedWhen}>Accepted {new Date(page.agreement.acceptedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' })}</Text>
+            <Text style={styles.agreedText} selectable>{page.agreement.wording}</Text>
             <Button title="Back to the chat" variant="secondary" onPress={closePage} />
           </ScrollView>
         )}
@@ -291,16 +306,20 @@ export function ChatModal({
               const isMine = m.sender === perspective;
               const senderLabel = m.sender === 'customer' ? 'Customer' : 'Business';
               if (m.kind === 'quote') {
-                const isAccepted = request.quoteAccepted && request.quotedAmount === m.amount;
+                const agreement = agreements.find((a) => a.quoteId === m.id);
+                // Quotes accepted before copies were kept only match by price.
+                const isAccepted =
+                  !!agreement || (agreements.length === 0 && request.quoteAccepted && request.quotedAmount === m.amount);
                 const isLatest = latestQuote?.id === m.id;
                 return (
                   <View key={m.id} style={isMine ? styles.bubbleWrapMine : styles.bubbleWrapTheirs}>
                     {readOnly && <Text style={styles.senderLabel}>{senderLabel}</Text>}
                     <View style={[styles.quoteCard, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                      <Text style={[styles.quoteLabel, isMine && styles.quoteLabelMine]}>Quote</Text>
+                      <Text style={[styles.quoteLabel, isMine && styles.quoteLabelMine]}>{m.extra ? 'Extra work' : 'Quote'}</Text>
                       <Text style={[styles.quoteAmount, isMine && styles.quoteAmountMine]}>
                         £{m.amount?.toFixed(2)}
                       </Text>
+                      {m.extra && m.text ? <Text style={[styles.bubbleText, isMine && styles.bubbleTextMine]}>{m.text}</Text> : null}
                       {m.depositAmount ? (
                         <Text style={[styles.quoteDeposit, isMine && styles.quoteLabelMine]}>
                           {formatMoney(m.depositAmount)} deposit, then {formatMoney((m.amount ?? 0) - m.depositAmount)} when it's done
@@ -311,12 +330,12 @@ export function ChatModal({
                           <Ionicons name="checkmark-circle" size={14} color={colors.success} />
                           <Text style={styles.acceptedText}>Accepted</Text>
                           {agreement && (
-                            <Pressable onPress={() => setPage({ kind: 'agreed' })} hitSlop={8}>
+                            <Pressable onPress={() => setPage({ kind: 'agreed', agreement })} hitSlop={8}>
                               <Text style={[styles.agreedLink, isMine && { color: colors.textInverse }]}>See what was agreed</Text>
                             </Pressable>
                           )}
                         </View>
-                      ) : !readOnly && perspective === 'customer' && isLatest && !request.quoteAccepted && (request.status === 'pending' || request.status === 'accepted') ? (
+                      ) : !readOnly && perspective === 'customer' && isLatest && !!m.extra === !!request.quoteAccepted && (request.status === 'pending' || request.status === 'accepted') ? (
                         <View style={{ marginTop: spacing.sm }}>
                           <Button title="Read and accept" onPress={() => setPage({ kind: 'accept', quoteId: m.id })} />
                         </View>
@@ -350,11 +369,27 @@ export function ChatModal({
           {!readOnly && perspective === 'business' && (request.status === 'pending' || request.status === 'accepted') &&
             (showQuoteForm ? (
               <View style={styles.quoteForm}>
+                {request.quoteAccepted && (
+                  <>
+                    <Text style={styles.quoteFormHint}>
+                      This adds to the {formatMoney(request.quotedAmount ?? 0)} already agreed, once they accept it.
+                    </Text>
+                    <TextInput
+                      style={[styles.quoteInput, { marginBottom: spacing.sm }]}
+                      value={extraWork}
+                      onChangeText={setExtraWork}
+                      placeholder="What's the extra work?"
+                      placeholderTextColor={colors.textFaint}
+                      selectionColor={colors.primary}
+                      maxLength={200}
+                    />
+                  </>
+                )}
                 <TextInput
                   style={styles.quoteInput}
                   value={quoteAmount}
                   onChangeText={setQuoteAmount}
-                  placeholder="Quote amount (£)"
+                  placeholder={request.quoteAccepted ? 'Price of the extra work (£)' : 'Quote amount (£)'}
                   placeholderTextColor={colors.textFaint}
                   selectionColor={colors.primary}
                   keyboardType="decimal-pad"
@@ -382,7 +417,7 @@ export function ChatModal({
             ) : (
               <Pressable style={styles.quoteToggle} onPress={handleStartQuote}>
                 <Ionicons name="pricetag-outline" size={16} color={colors.primary} />
-                <Text style={styles.quoteToggleText}>Send a quote</Text>
+                <Text style={styles.quoteToggleText}>{request.quoteAccepted ? 'Quote for extra work' : 'Send a quote'}</Text>
               </Pressable>
             ))}
 
@@ -532,6 +567,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: colors.text,
   },
+  quoteFormHint: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted, marginBottom: spacing.sm },
   quoteFormActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   inputRow: {
     flexDirection: 'row',

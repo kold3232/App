@@ -58,7 +58,6 @@ export default function MyRequestsScreen() {
     cancelRequest,
     reportJob,
     fetchMyReports,
-    chatThreads,
   } = useApp();
   // Cancel / didn't show up / report a problem, for one job at a time.
   const [help, setHelp] = useState<{ mode: HelpMode; request: ServiceRequest } | null>(null);
@@ -200,13 +199,9 @@ export default function MyRequestsScreen() {
     return null;
   }
 
-  /**
-   * There is a price to answer. A quote lives in the chat until it is accepted,
-   * so the newest message is what says one has been sent.
-   */
+  /** There is a price to answer: the first quote, or one for extra work. */
   function quoteWaiting(r: ServiceRequest): boolean {
-    if (r.quoteAccepted || r.status === 'declined' || r.status === 'completed') return false;
-    return r.quotedAmount != null || chatThreads.some((t) => t.requestId === r.id && t.lastIsQuote);
+    return r.openQuoteAmount != null && (r.status === 'pending' || r.status === 'accepted');
   }
 
   /** Nobody has answered this yet, and the app should say so rather than imply it is normal. */
@@ -250,7 +245,7 @@ export default function MyRequestsScreen() {
       return { icon: 'checkmark-circle-outline', text: 'Job done', tone: colors.success };
     }
     if (quoteWaiting(r)) {
-      return { icon: 'pricetag-outline', text: 'Quote ready for you to accept', tone: colors.info };
+      return { icon: 'pricetag-outline', text: r.quoteAccepted ? `Extra work: ${money(r.openQuoteAmount ?? 0)} to accept` : 'Quote ready for you to accept', tone: colors.info };
     }
     if (r.scheduledFor) {
       return { icon: 'calendar-outline', text: shortDateTime(r.scheduledFor), tone: colors.success };

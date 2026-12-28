@@ -11,6 +11,8 @@ export type QuoteFacts = {
   scheduledFor: string | null;
   /** A day the customer asked for, which nobody has confirmed. */
   preferredFor: string | null;
+  /** Set when this is more work on a job already agreed. */
+  extra?: { description: string; alreadyAgreed: number; depositPaid: number } | null;
 };
 export type QuoteTerms = {
   sections: { heading: string; lines: string[]; bullets: boolean }[];
@@ -36,7 +38,14 @@ export function quoteTerms(q: QuoteFacts, now = Date.now()): QuoteTerms {
     : q.preferredFor
       ? `${longDate(q.preferredFor)} (to be confirmed)`
       : 'a date to be agreed';
-  const left = Math.round((q.amount - (q.deposit ?? 0)) * 100) / 100;
+  const total = q.amount + (q.extra?.alreadyAgreed ?? 0);
+  const left = Math.round((total - (q.extra ? q.extra.depositPaid : (q.deposit ?? 0))) * 100) / 100;
+  const price = q.extra
+    ? [
+        `Extra work on ${job}`,
+        `${oneLine(q.extra.description)}: ${money(q.amount)}, on top of the ${money(q.extra.alreadyAgreed)} you already agreed. The job is now ${money(Math.round(total * 100) / 100)} in total.`,
+      ]
+    : [`${job} on ${date}: ${money(q.amount)} in total.`];
   const moving = /removal/i.test(q.category) && !!q.scheduledFor;
   // Only a time the business has confirmed counts as having a date.
   const mayStartSoon = !q.scheduledFor || Date.parse(q.scheduledFor) - now < 14 * DAY;
@@ -55,7 +64,7 @@ export function quoteTerms(q: QuoteFacts, now = Date.now()): QuoteTerms {
         heading: 'Price',
         bullets: false,
         lines: [
-          `${job} on ${date}: ${money(q.amount)} in total.`,
+          ...price,
           ...(q.deposit ? [`Deposit to pay now: ${money(q.deposit)}`] : []),
           `You pay ${money(left)} in the app when the job is done. The price can't go up unless you approve it.`,
         ],
@@ -78,7 +87,7 @@ export function quoteTerms(q: QuoteFacts, now = Date.now()): QuoteTerms {
         ? ["I want work to be able to start within 14 days. If I then cancel, I'll pay for work already done, and I can't cancel once the job is finished."]
         : []),
     ],
-    button: q.deposit ? `Accept and pay ${money(q.deposit)} deposit` : `Accept and agree to pay ${money(q.amount)}`,
+    button: q.extra ? `Accept and agree to pay ${money(q.amount)} more` : q.deposit ? `Accept and pay ${money(q.deposit)} deposit` : `Accept and agree to pay ${money(q.amount)}`,
   };
 }
 

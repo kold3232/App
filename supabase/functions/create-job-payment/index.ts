@@ -19,25 +19,6 @@ const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   httpClient: Stripe.createFetchHttpClient(),
 });
 
-// Mirrors COMMISSION_RATE in src/context/AppContext.tsx. Kept as a copy on
-// purpose: this is the one that decides what is actually taken, and it must
-// not be able to change because somebody edited a screen.
-//
-// At launch every business has its first month free, so nobody owes
-// commission. To switch it on later, set this back to false.
-const COMMISSION_FREE_AT_LAUNCH = true;
-const commissionRate = (jobValue: number) =>
-  COMMISSION_FREE_AT_LAUNCH ? 0 : jobValue > 500 ? 0.05 : 0.1;
-
-// A deposit is taken before anyone knows what the job will actually come to,
-// so its share of the commission is charged at the lowest rate the job could
-// possibly attract. Charging the higher rate risks collecting more than the
-// finished job owes — a £480 quote that lands at £600 crosses the band, and
-// the fee already taken cannot be given back out of a later application fee.
-// The overcharge would come out of the business's pocket, so we err the other
-// way and let the balance true it up.
-const MIN_COMMISSION_RATE = COMMISSION_FREE_AT_LAUNCH ? 0 : 0.05;
-
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const toPence = (n: number) => Math.round(n * 100);
 
@@ -87,7 +68,7 @@ Deno.serve(async (req) => {
 
     const { data: request, error: requestError } = await admin
       .from('service_requests')
-      .select('id, customer_id, listing_id, status, quoted_amount, quote_accepted, job_value, deposit_amount')
+      .select('id, customer_id, listing_id, status, quoted_amount, quote_accepted, job_value, deposit_amount, created_at')
       .eq('id', requestId)
       .maybeSingle();
     if (requestError || !request) {
@@ -142,12 +123,27 @@ Deno.serve(async (req) => {
     // booked. Without one, this is a deposit asked for the old way.
     const { data: waiting, error: waitingError } = await admin
       .from('quote_acceptances')
-      .select('id, deposit_amount')
+      .select('id, amount, deposit_amount')
       .eq('request_id', requestId)
       .eq('status', 'waiting')
       .maybeSingle();
     if (waitingError) throw waitingError;
     const agreed = kind === 'deposit' && !request.quote_accepted ? waiting : null;
+
+    // The rates, the free month and the switch that turns commission off all
+    // live in the database, so this is the figure every screen shows too.
+    const commissionOn = async (total: number): Promise<number> => {
+      const { data, error } = await admin.rpc('commission_for', {
+        p_listing_id: request.listing_id,
+        p_job_value: total,
+        p_requested_at: request.created_at,
+      });
+      if (error || data == null) throw error ?? new Error('no commission figure');
+      return Number(data);
+    };
+    // A deposit carries its share of the commission on the whole quote. The
+    // final payment carries the rest, worked from what the job came to.
+    const depositShare = async (deposit: number, quote: number) => round2(((await commissionOn(quote)) * deposit) / quote);
 
     let amount: number;
     let commission: number;
@@ -155,7 +151,7 @@ Deno.serve(async (req) => {
 
     if (agreed) {
       amount = round2(Number(agreed.deposit_amount));
-      commission = round2(amount * MIN_COMMISSION_RATE);
+      commission = await depositShare(amount, Number(agreed.amount));
       description = `Deposit — ${listing.name ?? business.name ?? 'RockServ job'}`;
     } else if (kind === 'deposit') {
       const deposit = Number(request.deposit_amount ?? 0);
@@ -177,10 +173,7 @@ Deno.serve(async (req) => {
         );
       }
       amount = round2(deposit);
-      // Commission is charged on the job total, not on each payment in
-      // isolation. The deposit carries a provisional share of it now; the
-      // balance carries whatever is left once the real total is known.
-      commission = round2(deposit * MIN_COMMISSION_RATE);
+      commission = await depositShare(amount, quote);
       description = `Deposit — ${listing.name ?? business.name ?? 'RockServ job'}`;
     } else {
       // The balance is only payable once the business says the work is done.
@@ -195,7 +188,7 @@ Deno.serve(async (req) => {
       // Total commission on the job, less whatever the deposit already
       // carried. Worked from the final figure, so a job that came in above or
       // below its quote still pays the right commission overall.
-      const totalCommission = round2(total * commissionRate(total));
+      const totalCommission = await commissionOn(total);
       // Capped at the balance itself. A business is free to ask for a deposit
       // covering nearly the whole job, which can leave a balance smaller than
       // the commission still outstanding — taking the shortfall out of the
@@ -229,10 +222,13 @@ Deno.serve(async (req) => {
     // Only the newest is recorded on the row, so the other charge would have
     // taken money with nothing to show for it. Instead: one open intent per
     // job payment, reused while it is still valid.
-    const pending = payments.find((p) => p.kind === kind && p.status === 'pending');
-    if (pending?.stripe_payment_intent_id) {
-      try {
-        const prior = await stripe.paymentIntents.retrieve(pending.stripe_payment_intent_id);
+    // A declined card leaves its intent open for another go, so 'failed' counts.
+    const open = payments.filter((p) => p.kind === kind && ['pending', 'failed'].includes(p.status) && p.stripe_payment_intent_id);
+    const pending = open[0];
+    try {
+      let reuse: string | null = null;
+      for (const row of open) {
+        const prior = await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id!);
         if (prior.status === 'succeeded' || prior.status === 'processing') {
           // Money has moved, or is about to; the webhook will mark it paid.
           return jsonResponse(
@@ -241,36 +237,38 @@ Deno.serve(async (req) => {
           );
         }
         const reusable =
+          row === pending &&
           ['requires_payment_method', 'requires_confirmation', 'requires_action'].includes(prior.status) &&
           prior.amount === toPence(amount) &&
           // One opened before payments were card only is replaced, not reused.
           prior.payment_method_types.join() === 'card' &&
           (prior.application_fee_amount ?? 0) === toPence(commission);
         if (reusable && prior.client_secret) {
-          // The same card screen can be for a newer quote with the same deposit.
-          const { error: linkError } = await admin.from('job_payments').update({ acceptance_id: agreed?.id ?? null }).eq('id', pending.id);
-          if (linkError) throw linkError;
-          return jsonResponse(
-            {
-              clientSecret: prior.client_secret,
-              amount,
-              commission,
-              businessName: business.name ?? listing.name ?? 'the business',
-            },
-            200
-          );
-        }
-        // Stale (the amount changed, or it was cancelled): retire it so it can
-        // never be paid alongside its replacement.
-        if (prior.status !== 'canceled') {
+          reuse = prior.client_secret;
+        } else if (prior.status !== 'canceled') {
+          // Stale (the amount changed, or there was a second one): retire it so
+          // it can never be paid alongside the one being opened.
           await stripe.paymentIntents.cancel(prior.id);
         }
-      } catch (err) {
-        // If it cannot be inspected or cancelled we cannot prove it is safe to
-        // open a second one, so refuse rather than risk a double charge.
-        console.error('could not check existing payment intent', err);
-        return jsonResponse({ error: 'Could not start the payment. Please try again.' }, 500);
       }
+      if (reuse) {
+        // The same card screen can be for a newer quote with the same deposit.
+        const { error: linkError } = await admin
+          .from('job_payments')
+          .update({ status: 'pending', acceptance_id: agreed?.id ?? null })
+          .eq('id', pending.id)
+          .in('status', ['pending', 'failed']);
+        if (linkError) throw linkError;
+        return jsonResponse(
+          { clientSecret: reuse, amount, commission, businessName: business.name ?? listing.name ?? 'the business' },
+          200
+        );
+      }
+    } catch (err) {
+      // If one cannot be inspected or cancelled we cannot prove it is safe to
+      // open another, so refuse rather than risk a double charge.
+      console.error('could not check existing payment intent', err);
+      return jsonResponse({ error: 'Could not start the payment. Please try again.' }, 500);
     }
 
     const paymentIntent = await stripe.paymentIntents.create(
@@ -317,10 +315,10 @@ Deno.serve(async (req) => {
     // Recorded before the sheet opens so the webhook always has a row to find.
     // A pending row with no payment behind it is harmless; a successful charge
     // with nothing to attach it to is not.
-    const saved = { amount, commission, stripe_payment_intent_id: paymentIntent.id, acceptance_id: agreed?.id ?? null };
+    const saved = { amount, commission, status: 'pending', stripe_payment_intent_id: paymentIntent.id, acceptance_id: agreed?.id ?? null };
     const { error: savedError } = pending
       ? await admin.from('job_payments').update(saved).eq('id', pending.id)
-      : await admin.from('job_payments').insert({ ...saved, request_id: requestId, kind, status: 'pending' });
+      : await admin.from('job_payments').insert({ ...saved, request_id: requestId, kind });
     // Nobody should be shown a card screen for a payment we have no record of.
     // 23505 means a second tap at the same moment has just recorded this one.
     if (savedError && savedError.code !== '23505') throw savedError;

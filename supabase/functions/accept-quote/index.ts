@@ -35,14 +35,14 @@ Deno.serve(async (req) => {
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: job, error: jobError } = await admin
       .from('service_requests')
-      .select('id, customer_id, listing_id, company_name, category_name, job_details, scheduled_for, preferred_for')
+      .select('id, customer_id, listing_id, company_name, category_name, job_details, scheduled_for, preferred_for, quoted_amount')
       .eq('id', requestId)
       .maybeSingle();
     if (jobError) throw jobError;
     if (!job || job.customer_id !== customerId) return json({ error: 'This is not your quote.' }, 403);
     const { data: quote, error: quoteError } = await admin
       .from('chat_messages')
-      .select('id, amount, deposit_amount')
+      .select('id, amount, deposit_amount, extra, text')
       .eq('id', quoteId)
       .eq('request_id', requestId)
       .eq('kind', 'quote')
@@ -70,6 +70,18 @@ Deno.serve(async (req) => {
       return json({ error: `${job.company_name} can't take card payments yet, so the deposit can't be paid. Ask them in the chat to finish setting up payments.` }, 409);
     }
 
+    let depositPaid = 0;
+    if (quote.extra) {
+      const { data: paid, error: paidError } = await admin
+        .from('job_payments')
+        .select('amount')
+        .eq('request_id', requestId)
+        .eq('kind', 'deposit')
+        .eq('status', 'paid');
+      if (paidError) throw paidError;
+      depositPaid = (paid ?? []).reduce((sum: number, p: { amount: number }) => sum + Number(p.amount), 0);
+    }
+
     const terms = quoteTerms({
       business: { legalName: who.legal_name, address: who.address, phone: who.phone, email: who.email },
       category: job.category_name,
@@ -78,6 +90,7 @@ Deno.serve(async (req) => {
       deposit,
       scheduledFor: job.scheduled_for,
       preferredFor: job.preferred_for,
+      extra: quote.extra ? { description: quote.text ?? '', alreadyAgreed: Number(job.quoted_amount ?? 0), depositPaid } : null,
     });
     const current = await termsVersion(terms);
     const shown = { ...terms, version: current, amount: Number(quote.amount), deposit };

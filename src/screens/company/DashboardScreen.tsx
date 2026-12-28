@@ -123,7 +123,7 @@ export default function DashboardScreen() {
   }
 
   async function confirmCompleting(id: string) {
-    const value = parseFloat(jobValueInput);
+    const value = parseFloat(jobValueInput.replace(/[£,\s]/g, ''));
     if (!value || value <= 0) {
       notify('Enter a job value', 'Please enter the final job value to complete this booking.');
       return;
@@ -132,6 +132,11 @@ export default function DashboardScreen() {
     // close the job and then refuse to be paid.
     if (value < MIN_CARD_PAYMENT) {
       notify('Too small to charge', tooSmallToCharge('a job'));
+      return;
+    }
+    const agreed = requests.find((r) => r.id === id)?.quotedAmount;
+    if (agreed != null && value > agreed) {
+      notify('More than they agreed to', `The customer agreed to ${money(agreed)}. For anything more, send a quote for the extra work in the chat first.`);
       return;
     }
     setSaving(true);
@@ -251,6 +256,13 @@ export default function DashboardScreen() {
     // How long it has been waiting, not just that it is waiting. A business
     // scrolling past "needs a reply" for the fourth day running should be able
     // to see that is what they are doing.
+    if (r.openQuoteAmount != null) {
+      return {
+        icon: 'pricetag-outline',
+        text: `${money(r.openQuoteAmount)} ${r.quoteAccepted ? 'extra ' : ''}quote sent, waiting for them`,
+        tone: colors.info,
+      };
+    }
     if (r.status === 'pending') {
       const stale = hoursSince(r.createdAt) >= 24;
       return {
@@ -401,12 +413,16 @@ export default function DashboardScreen() {
                       selectionColor={colors.primary}
                       keyboardType="decimal-pad"
                     />
+                    <Text style={styles.waiting}>
+                      They agreed to {money(item.quotedAmount ?? 0)}. You can charge less, but not more.
+                      {item.openQuoteAmount != null ? ` They haven't accepted the ${money(item.openQuoteAmount)} for extra work.` : ''}
+                    </Text>
                     <View style={styles.actions}>
                       <View style={{ flex: 1 }}>
                         <Button title="Cancel" variant="outline" onPress={() => setCompletingId(null)} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Button title="Finish job" variant="accent" onPress={() => confirmCompleting(item.id)} disabled={saving} />
+                        <Button title="Job done" variant="accent" onPress={() => confirmCompleting(item.id)} disabled={saving} />
                       </View>
                     </View>
                   </View>
@@ -470,8 +486,11 @@ export default function DashboardScreen() {
                                 setSchedulingId(item.id);
                               }}
                             />
+                          ) : item.quoteAccepted ? (
+                            <Button title="Job done" variant="accent" onPress={() => startCompleting(item.id, item.quotedAmount)} />
                           ) : (
-                            <Button title="Finish job" variant="accent" onPress={() => startCompleting(item.id, item.quotedAmount)} />
+                            // Nothing can be charged until there is a price they agreed to.
+                            <Button title={item.openQuoteAmount != null ? 'See quote' : 'Send a quote'} onPress={() => setChatRequestId(item.id)} />
                           )}
                         </View>
                       )}
