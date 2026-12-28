@@ -6,6 +6,7 @@ import { Button, Chip, EmptyState, StatusBadge } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { Calendar } from '../../components/Calendar';
 import { ChatModal } from '../../components/ChatModal';
+import { JobMoneyRows, useJobMoney } from '../../components/JobMoneyRows';
 import { LockedForPaymentSetup, PaymentSetupBanner } from '../../components/PaymentSetupGate';
 import { useApp } from '../../context/AppContext';
 import { ServiceRequest } from '../../types';
@@ -115,6 +116,8 @@ export default function DashboardScreen() {
     () => allRequests.filter((r) => myListingIds.has(r.companyId)),
     [allRequests, myListingIds]
   );
+  // Again when a chat closes, because that is where money is handed back.
+  const figures = useJobMoney(requests, chatRequestId);
   const chatRequest = requests.find((r) => r.id === chatRequestId) ?? null;
 
   function startCompleting(id: string, quotedAmount?: number) {
@@ -339,6 +342,7 @@ export default function DashboardScreen() {
           const summary = summaryLine(item);
           const name = item.contact?.companyName ?? item.customerName;
           const amount = item.jobValue ?? item.quotedAmount;
+          const sums = figures.get(item.id);
           const scheduling = schedulingId === item.id;
           const completing = completingId === item.id;
           const assigning = assigningId === item.id;
@@ -520,9 +524,9 @@ export default function DashboardScreen() {
                       </Text>
                     )}
 
-                    {item.status === 'completed' && item.jobValue != null && (
+                    {item.status === 'completed' && sums?.price != null && (
                       <Text style={styles.youGet}>
-                        You receive {money(item.jobValue - (item.commission ?? 0))} of {money(item.jobValue)}
+                        You receive {money((sums.businessReceived ?? 0) + (sums.businessDue ?? 0))} of {money(sums.price)}
                       </Text>
                     )}
                   </>
@@ -592,18 +596,7 @@ export default function DashboardScreen() {
                       </Text>
                     </View>
 
-                    {item.depositAmount ? (
-                      <View style={styles.detailRow}>
-                        <Ionicons
-                          name={item.depositPaidAt ? 'checkmark-circle-outline' : 'hourglass-outline'}
-                          size={13}
-                          color={item.depositPaidAt ? colors.success : colors.pending}
-                        />
-                        <Text style={styles.detailMeta}>
-                          Deposit {money(item.depositAmount)} · {item.depositPaidAt ? 'paid' : 'not paid yet'}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <JobMoneyRows money={sums} finished={item.status === 'completed'} mine />
 
                     {/* Staff live down here: useful, but not what the card is
                         for. */}

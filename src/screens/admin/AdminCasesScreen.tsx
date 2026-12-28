@@ -4,6 +4,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { Button, Card, EmptyState, StatusBadge } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { ChatModal } from '../../components/ChatModal';
+import { JobMoneyRows, useJobMoney } from '../../components/JobMoneyRows';
 import { useApp } from '../../context/AppContext';
 import { ServiceRequest } from '../../types';
 import { colors, radius, shadow, spacing } from '../../theme';
@@ -15,6 +16,7 @@ const waiting = (r: ServiceRequest) => !!r.shareAskedAt && !r.shareSettledAt && 
 
 export default function AdminCasesScreen() {
   const { requests, refreshRequests, askForFairShare, settleJob } = useApp();
+  const figures = useJobMoney(requests);
   const [settlingId, setSettlingId] = useState<string | null>(null);
   const [keep, setKeep] = useState('');
   const [saving, setSaving] = useState(false);
@@ -124,6 +126,7 @@ export default function AdminCasesScreen() {
                   {item.quoteAccepted ? ' · full contact unlocked' : ' · contact still masked'}
                 </Text>
                 <Text style={styles.date}>{new Date(item.createdAt).toLocaleString()}</Text>
+                <JobMoneyRows money={figures.get(item.id)} finished={item.status === 'completed'} />
                 {item.quoteAccepted && !item.cancelledAt && !item.shareSettledAt && item.status !== 'declined' && (
                   <View style={styles.settle}>
                     {waiting(item) && (

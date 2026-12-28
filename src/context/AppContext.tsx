@@ -39,6 +39,7 @@ import {
   JobReportKind,
   CustomerProfile,
   GalleryImage,
+  JobMoney,
   JobPayment,
   NotifySignup,
   NewServiceRequest,
@@ -225,6 +226,7 @@ type AppContextValue = {
   cancelDepositRequest: (requestId: string) => Promise<{ error?: string }>;
   fetchJobPayments: (requestId: string) => Promise<JobPayment[]>;
   fetchPaymentsFor: (requestIds: string[]) => Promise<Map<string, JobPayment[]>>;
+  fetchMoneyFor: (requestIds: string[]) => Promise<Map<string, JobMoney>>;
   openPayoutsDashboard: () => Promise<{ error?: string }>;
   payForJob: (requestId: string, kind: 'deposit' | 'final') => Promise<{ error?: string; cancelled?: boolean }>;
   refundJobPayment: (paymentId: string) => Promise<{ error?: string }>;
@@ -1453,6 +1455,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return byRequest;
   }, []);
 
+  const fetchMoneyFor = useCallback(async (requestIds: string[]): Promise<Map<string, JobMoney>> => {
+    const found = new Map<string, JobMoney>();
+    const amount = (value: unknown) => (value == null ? undefined : Number(value));
+    for (let i = 0; i < requestIds.length; i += 500) {
+      const { data } = await supabase.rpc('job_money', { p_requests: requestIds.slice(i, i + 500) });
+      ((data ?? []) as any[]).forEach((row) =>
+        found.set(row.request_id, {
+          price: amount(row.price),
+          deposit: amount(row.deposit),
+          depositPaid: Number(row.deposit_paid),
+          paid: Number(row.paid),
+          refunded: Number(row.refunded),
+          leftToPay: Number(row.left_to_pay),
+          commission: amount(row.commission),
+          businessReceived: amount(row.business_received),
+          businessDue: amount(row.business_due),
+          dispute: row.dispute ?? undefined,
+        })
+      );
+    }
+    return found;
+  }, []);
+
   const fetchJobPayments = useCallback(async (requestId: string): Promise<JobPayment[]> => {
     const { data, error } = await supabase
       .from('job_payments')
@@ -2318,17 +2343,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshAdminBusinesses = useCallback(async () => {
     const BASE_COLUMNS =
       'id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note';
-    const [bizResult, { data: listingRows }, { data: reqRows }, { data: flagRows }, docResult, strikeResult] =
+    const [bizResult, { data: listingRows }, { data: reqRows }, { data: flagRows }, docResult, strikeResult, { data: feeRows }] =
       await Promise.all([
         supabase
           .from('businesses')
           .select(`${BASE_COLUMNS}, vetting_waived, paused_reason, closed_at`)
           .order('created_at', { ascending: false }),
         supabase.from('business_listings').select('id, business_id, category_ids'),
-        supabase.from('service_requests').select('listing_id, status, commission, commission_paid'),
+        supabase.from('service_requests').select('id, listing_id, status, commission, commission_paid'),
         supabase.from('business_flags').select('id, business_id, note, created_at'),
         supabase.from('business_documents').select('business_id, kind, status, expires_on'),
         supabase.from('job_reports').select('business_id').eq('kind', 'no_show').eq('status', 'upheld'),
+        supabase.from('job_payments').select('request_id, kind, commission, commission_refunded').in('status', ['paid', 'refunded']),
       ]);
     let { data: bizRows, error: bizError } = bizResult as { data: any[] | null; error: any };
     if (bizError) {
@@ -2346,6 +2372,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const strikeRows = (strikeResult.data ?? []) as { business_id: string }[];
     const listings = listingRows ?? [];
     const requestsByListing = reqRows ?? [];
+    // What was really taken out of each job's payments, less what went back.
+    const feeByJob = new Map<string, number>();
+    (feeRows ?? []).forEach((p) => feeByJob.set(p.request_id, (feeByJob.get(p.request_id) ?? 0) + Number(p.commission) - Number(p.commission_refunded)));
+    // Paid for, even if it was refunded since: nothing more is coming on these.
+    const settled = new Set((feeRows ?? []).filter((p) => p.kind === 'final').map((p) => p.request_id));
     const flagsByBusiness = flagRows ?? [];
     setAdminBusinesses(
       bizRows.map((b) => {
@@ -2355,11 +2386,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const completed = requestsByListing.filter((r) => theirListingIds.has(r.listing_id) && r.status === 'completed');
         const jobsCompleted = completed.length;
         const commissionOwed = completed
-          .filter((r) => !r.commission_paid)
-          .reduce((sum, r) => sum + (r.commission ?? 0), 0);
-        const commissionPaid = completed
-          .filter((r) => r.commission_paid)
-          .reduce((sum, r) => sum + (r.commission ?? 0), 0);
+          .filter((r) => !r.commission_paid && !settled.has(r.id))
+          .reduce((sum, r) => sum + Math.max(0, (r.commission ?? 0) - (feeByJob.get(r.id) ?? 0)), 0);
+        const commissionPaid = requestsByListing
+          .filter((r) => theirListingIds.has(r.listing_id))
+          // The few settled before every job was paid by card have no payment.
+          .reduce((sum, r) => sum + (feeByJob.get(r.id) ?? (r.commission_paid ? r.commission ?? 0 : 0)), 0);
         return {
           id: b.id,
           businessName: b.name,
@@ -3197,6 +3229,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,
+      fetchMoneyFor,
       openPayoutsDashboard,
       payForJob,
       refundJobPayment,
@@ -3352,6 +3385,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelDepositRequest,
       fetchJobPayments,
       fetchPaymentsFor,
+      fetchMoneyFor,
       openPayoutsDashboard,
       payForJob,
       refundJobPayment,

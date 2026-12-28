@@ -5,11 +5,12 @@ import { FlatList, Image, Pressable, RefreshControl, StyleSheet, Text, TextInput
 import { Button, EmptyState, StatusBadge } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { ChatModal } from '../../components/ChatModal';
+import { JobMoneyRows } from '../../components/JobMoneyRows';
 import { HelpMode, JobHelpSheet } from '../../components/JobHelpSheet';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
 import { CustomerTabParamList } from '../../navigation/types';
-import { JobPayment, JobReport, ServiceRequest } from '../../types';
+import { JobMoney, JobPayment, JobReport, ServiceRequest } from '../../types';
 import { notify } from '../../utils/alert';
 import { useIsDesktop } from '../../lib/layout';
 import { colors, radius, spacing } from '../../theme';
@@ -53,6 +54,7 @@ export default function MyRequestsScreen() {
     customerProfile,
     refreshRequests,
     fetchPaymentsFor,
+    fetchMoneyFor,
     categories,
     businessListings,
     cancelRequest,
@@ -79,6 +81,7 @@ export default function MyRequestsScreen() {
   const [chatRequestId, setChatRequestId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [payments, setPayments] = useState<Map<string, JobPayment[]>>(new Map());
+  const [figures, setFigures] = useState<Map<string, JobMoney>>(new Map());
 
   useFocusEffect(
     useCallback(() => {
@@ -105,13 +108,15 @@ export default function MyRequestsScreen() {
         setPayments(new Map());
         return;
       }
-      void fetchPaymentsFor(ids).then((found) => {
-        if (!cancelled) setPayments(found);
+      void Promise.all([fetchPaymentsFor(ids), fetchMoneyFor(ids)]).then(([found, sums]) => {
+        if (cancelled) return;
+        setPayments(found);
+        setFigures(sums);
       });
       return () => {
         cancelled = true;
       };
-    }, [fetchPaymentsFor, requestIds, chatRequestId])
+    }, [fetchPaymentsFor, fetchMoneyFor, requestIds, chatRequestId])
   );
 
   // Asked again whenever a payment lands or a chat closes, so it goes away as
@@ -190,13 +195,11 @@ export default function MyRequestsScreen() {
     const balancePaid = paid.some((p) => p.kind === 'final');
 
     if (r.status === 'completed') {
-      if (!balancePaid && r.jobValue != null) {
-        const already = paid.reduce((sum, p) => sum + p.amount, 0);
-        const due = Math.max(0, Math.round((r.jobValue - already) * 100) / 100);
-        if (due > 0) return { label: `Pay ${money(due)}`, kind: 'pay' };
-        // Covered by the deposit alone, so there is no final payment to come.
-        if (paid.length > 0 && !balancePaid) return reviews.some((rv) => rv.requestId === r.id) ? null : { label: 'Rate job', kind: 'rate' };
-      }
+      const sums = figures.get(r.id);
+      if (!sums) return null;
+      if (sums.leftToPay > 0) return { label: `Pay ${money(sums.leftToPay)}`, kind: 'pay' };
+      // Covered by the deposit alone, or refunded since: no final payment to come.
+      if (sums.paid > 0 && !balancePaid) return reviews.some((rv) => rv.requestId === r.id) ? null : { label: 'Rate job', kind: 'rate' };
       // Paying the final bill in the app already says the job is done, so
       // only cash jobs still need the separate confirm step.
       if (!r.customerConfirmed && !balancePaid) return { label: 'Confirm it was done', kind: 'confirm' };
@@ -543,47 +546,10 @@ export default function MyRequestsScreen() {
                     </View>
                   ) : null}
 
-                  {item.jobValue != null && item.jobValue !== item.quotedAmount ? (
-                    <View style={styles.detailRow}>
-                      <Ionicons name="cash-outline" size={13} color={colors.textFaint} />
-                      <Text style={styles.detailMeta}>Final price {money(item.jobValue)}</Text>
-                    </View>
-                  ) : null}
-
-                  {/* What has actually been paid, and what has not. The whole
-                      point of the panel is that nothing is left to guess at. */}
-                  {(() => {
-                    const paid = (payments.get(item.id) ?? []).filter((p) => p.status === 'paid');
-                    const rows: React.ReactNode[] = [];
-                    if (item.depositAmount && !item.cancelledAt) {
-                      const depositPaid = !!item.depositPaidAt || paid.some((p) => p.kind === 'deposit');
-                      rows.push(
-                        <View style={styles.detailRow} key="deposit">
-                          <Ionicons
-                            name={depositPaid ? 'checkmark-circle-outline' : 'hourglass-outline'}
-                            size={13}
-                            color={depositPaid ? colors.success : colors.pending}
-                          />
-                          <Text style={styles.detailMeta}>
-                            Deposit {money(item.depositAmount)} · {depositPaid ? 'paid' : 'not paid yet'}
-                          </Text>
-                        </View>
-                      );
-                    }
-                    const balance = paid.find((p) => p.kind === 'final');
-                    if (balance) {
-                      rows.push(
-                        <View style={styles.detailRow} key="balance">
-                          <Ionicons name="checkmark-circle-outline" size={13} color={colors.success} />
-                          <Text style={styles.detailMeta}>
-                            Balance {money(balance.amount)} · paid
-                            {balance.paidAt ? ` ${shortDate(balance.paidAt)}` : ''}
-                          </Text>
-                        </View>
-                      );
-                    }
-                    return rows.length > 0 ? <>{rows}</> : null;
-                  })()}
+                  {/* What has been agreed, paid and refunded, and what has not.
+                      The whole point of the panel is that nothing is left to
+                      guess at. */}
+                  <JobMoneyRows money={figures.get(item.id)} finished={item.status === 'completed'} />
 
                   {/* The ways out when something goes wrong. Kept in the details
                       so they are there when needed without crowding the card. */}

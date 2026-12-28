@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { ChatMessageSender, JobPayment, ServiceRequest } from '../types';
+import { ChatMessageSender, JobMoney, JobPayment, ServiceRequest } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { confirmAction, notify } from '../utils/alert';
 import { bankDate } from '../utils/money';
@@ -32,6 +32,7 @@ export function JobPaymentBar({
 }) {
   const {
     fetchJobPayments,
+    fetchMoneyFor,
     payForJob,
     cancelDepositRequest,
     refundJobPayment,
@@ -39,18 +40,21 @@ export function JobPaymentBar({
   } = useApp();
 
   const [payments, setPayments] = useState<JobPayment[]>([]);
+  const [figures, setFigures] = useState<JobMoney | null>(null);
   const [busy, setBusy] = useState(false);
   // Paid on this phone, but Stripe has not told the server yet.
   const [confirming, setConfirming] = useState(false);
 
   const load = useCallback(async () => {
-    setPayments(await fetchJobPayments(request.id));
-  }, [fetchJobPayments, request.id]);
+    const [found, sums] = await Promise.all([fetchJobPayments(request.id), fetchMoneyFor([request.id])]);
+    setPayments(found);
+    setFigures(sums.get(request.id) ?? null);
+  }, [fetchJobPayments, fetchMoneyFor, request.id]);
 
   // Again when a deposit lands, which happens on the server.
   useEffect(() => {
     void load();
-  }, [load, request.depositPaidAt]);
+  }, [load, request.depositPaidAt, request.status, request.jobValue]);
 
   // The card going through is not the last word: Stripe has to confirm it. Until
   // then there must be no Pay button to press a second time.
@@ -68,7 +72,9 @@ export function JobPaymentBar({
 
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
+  // Payments handed back in full. A part refund is noted beside its payment.
   const refunded = payments.filter((p) => p.status === 'refunded').reduce((sum, p) => sum + p.amount, 0);
+  const refundedRow = refunded > 0 && <Row icon="return-down-back-outline" tone="info" label={`${money(refunded)} refunded`} />;
   const partRefund = (p: JobPayment) => (p.status === 'paid' && p.refundedAmount > 0 ? `${money(p.refundedAmount)} of it has been refunded.` : undefined);
   // The business's side: what went back, then when to expect the rest.
   const whenItArrives = (p: JobPayment) =>
@@ -78,7 +84,7 @@ export function JobPaymentBar({
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
-  const balanceDue = request.jobValue ? Math.max(0, request.jobValue - (paidDeposit?.amount ?? 0)) : 0;
+  const balanceDue = request.status === 'completed' ? figures?.leftToPay ?? 0 : 0;
 
   async function handlePay(kind: 'deposit' | 'final') {
     setBusy(true);
@@ -112,10 +118,12 @@ export function JobPaymentBar({
 
   // Nothing more to pay or ask for once a job is off.
   if (request.status === 'declined') {
-    if (refunded === 0) return null;
+    // Some of it may have been the business's fair share, and kept.
+    const back = figures?.refunded ?? refunded;
+    if (back === 0) return null;
     return (
       <View style={styles.bar}>
-        <Row icon="return-down-back-outline" tone="info" label={`${money(refunded)} refunded in full`} />
+        <Row icon="return-down-back-outline" tone="info" label={`${money(back)} refunded`} />
       </View>
     );
   }
@@ -125,7 +133,7 @@ export function JobPaymentBar({
     const canPayDeposit = !!request.quoteAccepted && depositDue > 0 && !paidDeposit;
     const canPayBalance = request.status === 'completed' && balanceDue > 0 && !paidFinal;
 
-    if (!canPayDeposit && !canPayBalance && !paidDeposit && !paidFinal) return null;
+    if (!canPayDeposit && !canPayBalance && !paidDeposit && !paidFinal && !refundedRow) return null;
 
     return (
       <View style={styles.bar}>
@@ -138,6 +146,7 @@ export function JobPaymentBar({
           />
         )}
         {paidFinal && <Row icon="checkmark-circle" tone="good" label="Paid in full" detail={partRefund(paidFinal)} />}
+        {refundedRow}
 
         {confirming && (canPayDeposit || canPayBalance) && (
           <Row icon="hourglass-outline" tone="info" label="Payment sent" detail="Waiting a moment for Stripe to confirm it." />
@@ -226,6 +235,8 @@ export function JobPaymentBar({
         </View>
       )}
 
+      {refundedRow}
+
       {!paidDeposit && depositDue > 0 && (
         <View style={styles.paidRow}>
           <Row
@@ -240,7 +251,7 @@ export function JobPaymentBar({
         </View>
       )}
 
-      {request.status === 'completed' && !paidFinal && (
+      {request.status === 'completed' && balanceDue > 0 && (
         <Row
           icon="hourglass-outline"
           tone="info"
