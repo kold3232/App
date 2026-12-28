@@ -58,6 +58,7 @@ export default function MyRequestsScreen() {
     cancelRequest,
     reportJob,
     fetchMyReports,
+    fetchMyOverdueJob,
   } = useApp();
   // Cancel / didn't show up / report a problem, for one job at a time.
   const [help, setHelp] = useState<{ mode: HelpMode; request: ServiceRequest } | null>(null);
@@ -94,8 +95,10 @@ export default function MyRequestsScreen() {
   // What has actually been paid, so the card can lead with "pay" when that is
   // what the job is waiting on rather than burying it behind Chat.
   const requestIds = useMemo(() => requests.map((r) => r.id).join(','), [requests]);
+  // Again when a chat closes, because that is where people pay.
   useFocusEffect(
     useCallback(() => {
+      if (chatRequestId) return;
       let cancelled = false;
       const ids = requestIds ? requestIds.split(',') : [];
       if (ids.length === 0) {
@@ -108,7 +111,16 @@ export default function MyRequestsScreen() {
       return () => {
         cancelled = true;
       };
-    }, [fetchPaymentsFor, requestIds])
+    }, [fetchPaymentsFor, requestIds, chatRequestId])
+  );
+
+  // Asked again whenever a payment lands or a chat closes, so it goes away as
+  // soon as they have paid.
+  const [overdue, setOverdue] = useState<{ requestId: string; companyName: string; due: number } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (!chatRequestId) void fetchMyOverdueJob().then(setOverdue);
+    }, [fetchMyOverdueJob, chatRequestId, payments])
   );
 
   const chatRequest = requests.find((r) => r.id === chatRequestId) ?? null;
@@ -293,6 +305,18 @@ export default function MyRequestsScreen() {
         ListHeaderComponent={
           <View>
             <Text style={styles.title}>My requests</Text>
+            {overdue && (
+              <Pressable style={styles.overdue} onPress={() => setChatRequestId(overdue.requestId)}>
+                <Ionicons name="alert-circle" size={20} color={colors.danger} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.overdueTitle}>You owe {overdue.companyName} {money(overdue.due)}</Text>
+                  <Text style={styles.overdueBody}>
+                    It is more than 7 days late, so you can't send new requests until it's paid. If something isn't right, report a problem on the job.
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.danger} />
+              </Pressable>
+            )}
             <View style={styles.segment}>
               {FILTERS.map((f) => {
                 const on = filter === f.id;
@@ -661,6 +685,9 @@ export default function MyRequestsScreen() {
 }
 
 const styles = StyleSheet.create({
+  overdue: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.dangerBg, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.sm, marginBottom: spacing.sm },
+  overdueTitle: { fontSize: 14.5, fontWeight: '800', color: colors.danger },
+  overdueBody: { fontSize: 12.5, lineHeight: 18, color: colors.text, marginTop: 2 },
   cardDesktop: { flex: 1, maxWidth: '49.4%' },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   list: { padding: spacing.lg, paddingBottom: spacing.xl * 2, flexGrow: 1 },
