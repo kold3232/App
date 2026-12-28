@@ -182,6 +182,8 @@ export default function MyRequestsScreen() {
         const already = paid.reduce((sum, p) => sum + p.amount, 0);
         const due = Math.max(0, Math.round((r.jobValue - already) * 100) / 100);
         if (due > 0) return { label: `Pay ${money(due)}`, kind: 'pay' };
+        // Covered by the deposit alone, so there is no final payment to come.
+        if (paid.length > 0 && !balancePaid) return reviews.some((rv) => rv.requestId === r.id) ? null : { label: 'Rate job', kind: 'rate' };
       }
       // Paying the final bill in the app already says the job is done, so
       // only cash jobs still need the separate confirm step.
@@ -240,6 +242,9 @@ export default function MyRequestsScreen() {
     }
     if (r.status === 'declined') {
       return { icon: 'close-circle-outline', text: 'Not taken on', tone: colors.danger };
+    }
+    if (r.shareAskedAt && !r.shareSettledAt) {
+      return { icon: 'hourglass-outline', text: 'Cancelling: RockServ is agreeing a fair price', tone: colors.pending };
     }
     if (r.status === 'completed') {
       return { icon: 'checkmark-circle-outline', text: 'Job done', tone: colors.success };

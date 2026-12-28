@@ -9,6 +9,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 import { sendExpoPush, type PushMessage } from '../_shared/expoPush.ts';
+import { raiseAlert } from '../_shared/alerts.ts';
 import { sendEmail } from '../_shared/email.ts';
 
 const MAX_PER_RUN = 200;
@@ -121,6 +122,26 @@ Deno.serve(async (req) => {
     }
     if (doneIds.length) {
       await admin.from('service_requests').update({ review_nudged_at: new Date().toISOString() }).in('id', doneIds);
+    }
+
+    // 3. A customer cancelled after work started, and the business has not said
+    // what is fair in the 7 days it has. Everything goes back.
+    const { data: overdue, error: overdueError } = await admin
+      .from('service_requests')
+      .select('id, case_number, company_name')
+      .in('status', ['pending', 'accepted'])
+      .is('share_settled_at', null)
+      .lte('share_asked_at', new Date(now - 7 * 86400 * 1000).toISOString())
+      .limit(MAX_PER_RUN);
+    if (overdueError) throw overdueError;
+    for (const r of (overdue ?? []) as any[]) {
+      await raiseAlert(
+        admin,
+        `fair-share:${r.id}`,
+        '7 days are up',
+        `If ${r.company_name} has not told you what is fair for the work on Case #${r.case_number}, refund the customer everything. Open the case and settle it at £0.`,
+        r.id
+      );
     }
 
     // Deliver: push where there is a phone, email otherwise.

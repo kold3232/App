@@ -319,6 +319,9 @@ type AppContextValue = {
   fetchAdminAlerts: () => Promise<AdminAlert[]>;
   closeAdminAlert: (key: string) => Promise<{ error?: string }>;
   resolveReport: (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => Promise<{ error?: string; strikes?: number; suspended?: boolean }>;
+  // A customer cancelling after work has started. `keep` is what the business is paid.
+  askForFairShare: (requestId: string) => Promise<{ error?: string }>;
+  settleJob: (requestId: string, keep: number) => Promise<{ error?: string; refunded?: number; due?: number }>;
   setVettingWaived: (businessId: string, waived: boolean) => Promise<{ error?: string }>;
   setDocumentExpiry: (documentId: string, expiresOn: string | null) => Promise<{ error?: string }>;
   // Round 10: several listings under one business.
@@ -860,6 +863,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       customerConfirmed: !!row.customer_confirmed,
       quotedAmount: row.quoted_amount ?? undefined,
       openQuoteAmount: row.open_quote_amount ?? undefined,
+      shareAskedAt: row.share_asked_at ?? undefined,
+      shareSettledAt: row.share_settled_at ?? undefined,
       quoteAccepted: !!row.quote_accepted,
       quoteAcceptedAt: row.quote_accepted_at ?? undefined,
       scheduledFor: row.scheduled_for ?? undefined,
@@ -2628,6 +2633,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAdminBusinesses]
   );
 
+  const askForFairShare = useCallback(
+    async (requestId: string): Promise<{ error?: string }> => {
+      const { error } = await supabase.functions.invoke('settle-job', { body: { requestId, action: 'ask' } });
+      if (error) return { error: await edgeFunctionError(error, saveError()) };
+      await refreshRequests();
+      return {};
+    },
+    [refreshRequests]
+  );
+
+  const settleJob = useCallback(
+    async (requestId: string, keep: number): Promise<{ error?: string; refunded?: number; due?: number }> => {
+      const { data, error } = await supabase.functions.invoke<{ refunded: number; due: number }>('settle-job', {
+        body: { requestId, action: 'settle', keep },
+      });
+      if (error) return { error: await edgeFunctionError(error, saveError()) };
+      await refreshRequests();
+      return { refunded: data?.refunded, due: data?.due };
+    },
+    [refreshRequests]
+  );
+
   const setVettingWaived = useCallback(
     async (businessId: string, waived: boolean): Promise<{ error?: string }> => {
       const { error } = await supabase.from('businesses').update({ vetting_waived: waived }).eq('id', businessId);
@@ -3224,6 +3251,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAdminAlerts,
       closeAdminAlert,
       resolveReport,
+      askForFairShare,
+      settleJob,
       setVettingWaived,
       setDocumentExpiry,
       setListingCommissionRate,
@@ -3375,6 +3404,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAdminAlerts,
       closeAdminAlert,
       resolveReport,
+      askForFairShare,
+      settleJob,
       setVettingWaived,
       setDocumentExpiry,
       setListingCommissionRate,

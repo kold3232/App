@@ -76,6 +76,7 @@ export default function AdminQueueScreen() {
   ).length;
   const tiles: { label: string; count: number; icon: keyof typeof Ionicons.glyphMap; go?: () => void }[] = [
     { label: 'Payment problems', count: alerts.length, icon: 'card-outline' },
+    { label: 'Cancelling after start', count: requests.filter((r) => r.shareAskedAt && !r.shareSettledAt && !r.cancelledAt).length, icon: 'cut-outline', go: () => navigation.navigate('Cases') },
     { label: 'New businesses', count: pending.length, icon: 'business-outline' },
     { label: 'New listings', count: pendingListings.length, icon: 'pricetag-outline' },
     { label: 'Staff requests', count: pendingSeatRequests.length, icon: 'people-outline' },
