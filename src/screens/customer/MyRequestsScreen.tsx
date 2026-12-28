@@ -203,7 +203,7 @@ export default function MyRequestsScreen() {
   /** The one line of status that sits under the business name. */
   function summaryLine(r: ServiceRequest): { icon: keyof typeof Ionicons.glyphMap; text: string; tone: string } {
     if (r.cancelledAt) {
-      return { icon: 'close-circle-outline', text: 'Cancelled by the business', tone: colors.danger };
+      return { icon: 'close-circle-outline', text: r.cancelledBy === 'customer' ? 'You cancelled this' : r.cancelledBy === 'admin' ? 'Cancelled by RockServ' : 'Cancelled by the business', tone: colors.danger };
     }
     if (r.status === 'declined') {
       return { icon: 'close-circle-outline', text: 'Not taken on', tone: colors.danger };
@@ -283,7 +283,9 @@ export default function MyRequestsScreen() {
           const action = pendingAction(item);
           const summary = summaryLine(item);
           const amount = item.jobValue ?? item.quotedAmount;
-          const refundedDeposit = (payments.get(item.id) ?? []).find((p) => p.kind === 'deposit' && p.status === 'refunded');
+          const refunded = (payments.get(item.id) ?? [])
+            .filter((p) => p.status === 'refunded')
+            .reduce((sum, p) => sum + p.amount, 0);
 
           return (
             <View style={styles.card}>
@@ -389,8 +391,12 @@ export default function MyRequestsScreen() {
               {item.cancelledAt && (
                 <View style={styles.noReplyBox}>
                   <Text style={styles.noReplyText}>
-                    {item.companyName} had to cancel this job.
-                    {refundedDeposit ? ` Your ${money(refundedDeposit.amount)} deposit is being refunded in full. Banks can take 5 to 10 days to show it.` : ''}
+                    {item.cancelledBy === 'customer'
+                      ? 'You cancelled this job.'
+                      : item.cancelledBy === 'admin'
+                        ? 'RockServ cancelled this job.'
+                        : `${item.companyName} had to cancel this job.`}
+                    {refunded > 0 ? ` Your ${money(refunded)} is being refunded in full. Banks can take 5 to 10 days to show it.` : ''}
                   </Text>
                   <Pressable onPress={() => tryAnotherBusiness(item)} hitSlop={8}>
                     <Text style={styles.noReplyLink}>Find another business →</Text>

@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
     // Only if it is still accepted, in case it was finished in the meantime.
     const { data: cancelled, error: cancelError } = await admin
       .from('service_requests')
-      .update({ status: 'declined', cancelled_at: new Date().toISOString(), deposit_paid_at: null })
+      .update({ status: 'declined', cancelled_at: new Date().toISOString(), cancelled_by: 'business', deposit_paid_at: null })
       .eq('id', requestId)
       .eq('status', 'accepted')
       .select('id');

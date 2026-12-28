@@ -721,6 +721,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       scheduledSlot: row.scheduled_slot ?? '',
       status: row.status,
       cancelledAt: row.cancelled_at ?? undefined,
+      cancelledBy: row.cancelled_by ?? undefined,
       createdAt: row.created_at,
       jobValue: row.job_value ?? undefined,
       commission: row.commission ?? undefined,

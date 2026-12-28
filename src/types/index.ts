@@ -116,9 +116,12 @@ export type ServiceRequest = {
   preferredFor?: string;
   scheduledSlot: string;
   status: RequestStatus;
-  // Set when the business accepted the job and then had to cancel it. The
-  // status is 'declined' as well, so anything that skips those skips these.
+  // Set when a job that was on is called off. The status is 'declined' as
+  // well, so anything that skips those skips these.
   cancelledAt?: string;
+  // Customers can cancel on the web app, and RockServ can when a business did
+  // not turn up. Absent on older ones, which only a business could cancel.
+  cancelledBy?: 'customer' | 'business' | 'admin';
   createdAt: string;
   jobValue?: number;
   commission?: number;

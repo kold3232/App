@@ -27,7 +27,8 @@ type JobEvent =
   | 'job_cancelled'
   | 'deposit_requested'
   | 'deposit_paid'
-  | 'job_paid';
+  | 'job_paid'
+  | 'problem_reported';
 
 // Events with no job attached — things that land in the admin queue. Only
 // admins are told, and the text is derived from the caller's own record
@@ -204,6 +205,18 @@ Deno.serve(async (req) => {
     let recipientId: string | null = null;
     let title = '';
     let body = '';
+
+    // A customer reported a no-show or a problem. Only the RockServ team is
+    // told, and only by the customer whose job it is.
+    if (event === 'problem_reported') {
+      if (callerId !== customerId) return ok({ ok: false, reason: 'not your job' });
+      const sent = await deliver(
+        admin,
+        adminIds.map((id) => ({ userId: id, title: 'Customer report', body: `${customerLabel} reported a problem on ${caseLabel}.` })),
+        { requestId, event }
+      );
+      return ok({ ok: true, sent });
+    }
 
     switch (event) {
       case 'new_request':

@@ -15,3 +15,10 @@ verify_jwt = false
 # The same, for clearing out files left behind by deleted accounts.
 [functions.tidy-files]
 verify_jwt = false
+
+# And these two: the day-before reminder, and the team's daily summary.
+[functions.job-reminders]
+verify_jwt = false
+
+[functions.admin-daily-summary]
+verify_jwt = false
