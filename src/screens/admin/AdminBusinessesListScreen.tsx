@@ -88,7 +88,7 @@ export default function AdminBusinessesListScreen({ navigation }: Props) {
                             : styles.statusBadgeTextGood,
                         ]}
                       >
-                        {item.applicationStatus === 'rejected' ? 'Rejected' : item.businessStatus === 'suspended' ? 'Suspended' : 'Active'}
+                        {item.closedAt ? 'Deleted' : item.applicationStatus === 'rejected' ? 'Rejected' : item.businessStatus === 'suspended' ? 'Suspended' : 'Active'}
                       </Text>
                     </View>
                   </View>

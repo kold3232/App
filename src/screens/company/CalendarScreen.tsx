@@ -54,7 +54,7 @@ export default function CalendarScreen() {
     deleteCalendarEntry,
     requests,
     refreshRequests,
-    myListings,
+    myListingIds,
   } = useApp();
 
   const [selectedDay, setSelectedDay] = useState<string>(() => isoDay(new Date()));
@@ -73,7 +73,6 @@ export default function CalendarScreen() {
     }, [refreshCalendar, refreshRequests])
   );
 
-  const myListingIds = useMemo(() => new Set(myListings.map((l) => l.id)), [myListings]);
 
   // RockServ work is read off the requests themselves rather than copied into
   // the calendar table, so a job that moves can't leave a ghost behind.

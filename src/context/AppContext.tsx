@@ -159,6 +159,9 @@ type AppContextValue = {
   payForJob: (requestId: string, kind: 'deposit' | 'final') => Promise<{ error?: string; cancelled?: boolean }>;
   refundJobPayment: (paymentId: string) => Promise<{ error?: string }>;
   myListings: CompanyProfile[];
+  // Every listing this business has had, deleted ones too. Deleting a listing
+  // keeps its jobs and payments, and those are still the business's to see.
+  myListingIds: Set<string>;
   refreshMyListings: () => Promise<void>;
   createListing: (profile: Omit<CompanyProfile, 'id'>) => Promise<{ error?: string; id?: string }>;
   updateListing: (id: string, profile: Omit<CompanyProfile, 'id'>) => Promise<{ error?: string }>;
@@ -371,6 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<UserMode | null>(null);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [myListings, setMyListings] = useState<CompanyProfile[]>([]);
+  const [myListingIds, setMyListingIds] = useState<Set<string>>(new Set());
   const [notifySignups, setNotifySignups] = useState<NotifySignup[]>([]);
   const [baseCategories, setBaseCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const [proposedCategories, setProposedCategories] = useState<ProposedCategory[]>([]);
@@ -548,16 +552,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const userId = sessionData.session?.user.id;
     if (!userId) {
       setMyListings([]);
+      setMyListingIds(new Set());
       return;
     }
     const { data, error } = await supabase
       .from('business_listings')
-      .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason`)
+      .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason, closed_at`)
       .eq('business_id', userId)
       .order('created_at', { ascending: true });
     if (!error && data) {
+      setMyListingIds(new Set(data.map((l) => l.id as string)));
       setMyListings(
-        data.map((l) => ({
+        data.filter((l) => !l.closed_at).map((l) => ({
           id: l.id,
           name: l.name,
           categoryIds: l.category_ids ?? [],
@@ -584,6 +590,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { data, error } = await supabase
       .from('business_listings')
       .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
+      .is('closed_at', null)
       .order('created_at', { ascending: false });
     if (error || !data) return;
     setAdminListings(
@@ -615,7 +622,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }] = await Promise.all([
       supabase
         .from('business_listings')
-        .select('id, business_id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority'),
+        .select('id, business_id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
+        .is('closed_at', null),
       supabase.from('businesses').select('id, is_approved, business_status'),
       // Aggregates only, and only for listings with enough history to mean
       // anything — the function decides that, not us. A customer cannot read
@@ -1986,7 +1994,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await Promise.all([
         supabase
           .from('businesses')
-          .select('id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note')
+          .select('id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note, closed_at')
           .order('created_at', { ascending: false }),
         supabase.from('business_listings').select('id, business_id, category_ids'),
         supabase.from('service_requests').select('listing_id, status, commission, commission_paid'),
@@ -2019,6 +2027,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           verificationStatus: (b.verification_status as VerificationStatus) ?? 'unverified',
           verificationNote: b.verification_note ?? '',
           businessStatus: b.business_status as AdminBusinessStatus,
+          closedAt: b.closed_at ?? undefined,
           rejectionReason: b.rejection_reason ?? '',
           submittedAt: b.created_at,
           jobsCompleted,
@@ -2573,6 +2582,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payForJob,
       refundJobPayment,
       myListings,
+      myListingIds,
       refreshMyListings,
       createListing,
       updateListing,
@@ -2697,6 +2707,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payForJob,
       refundJobPayment,
       myListings,
+      myListingIds,
       refreshMyListings,
       createListing,
       updateListing,

@@ -36,7 +36,7 @@ const STATE = {
  * from the payments themselves.
  */
 export default function EarningsScreen() {
-  const { requests: allRequests, myListings, refreshRequests, fetchPaymentsFor, openPayoutsDashboard } = useApp();
+  const { requests: allRequests, myListingIds, refreshRequests, fetchPaymentsFor, openPayoutsDashboard } = useApp();
   const { locked } = usePaymentSetupGate();
   const [payments, setPayments] = useState<Map<string, JobPayment[]>>(new Map());
   const [refreshing, setRefreshing] = useState(false);
@@ -45,7 +45,6 @@ export default function EarningsScreen() {
   // One account can be both a customer and a business, so `requests` also
   // holds jobs this account booked from other businesses. Those are money
   // going out, not coming in.
-  const myListingIds = useMemo(() => new Set(myListings.map((l) => l.id)), [myListings]);
   const myJobs = useMemo(
     () => allRequests.filter((r) => myListingIds.has(r.companyId) && r.status !== 'declined'),
     [allRequests, myListingIds]

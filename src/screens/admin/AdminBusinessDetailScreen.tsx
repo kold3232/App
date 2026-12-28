@@ -276,7 +276,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
         </View>
       </Card>
 
-      {business.applicationStatus === 'approved' && (
+      {business.applicationStatus === 'approved' && !business.closedAt && (
         <View style={{ marginTop: spacing.lg }}>
           {business.businessStatus === 'active' ? (
             <Button title="Suspend business" variant="danger" onPress={handleSuspend} />
