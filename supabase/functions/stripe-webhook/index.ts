@@ -282,10 +282,26 @@ async function markJobPaymentFailed(intent: Stripe.PaymentIntent) {
 // from the message.
 async function recordRefunds(chargeId: string) {
   const admin = adminClient();
-  const charge = await stripe.charges.retrieve(chargeId);
+  const charge = await stripe.charges.retrieve(chargeId, { expand: ['transfer', 'application_fee'] });
   const payment = await paymentForCharge(admin, charge);
   if (!payment) return;
+  await saveRefundTotal(admin, charge, payment);
 
+  // What each side really gave up. Usually a share each, but a refund made in
+  // the Stripe dashboard can leave either of them out. Afterwards, because
+  // marking it refunded fills these in with what normally happens.
+  const transfer = typeof charge.transfer === 'object' ? charge.transfer : null;
+  const fee = typeof charge.application_fee === 'object' ? charge.application_fee : null;
+  if (!transfer) return;
+  const feeBack = fee?.amount_refunded ?? 0;
+  const { error } = await admin
+    .from('job_payments')
+    .update({ commission_refunded: feeBack / 100, business_refunded: (transfer.amount_reversed - feeBack) / 100 })
+    .eq('id', payment.id);
+  if (error) throw error;
+}
+
+async function saveRefundTotal(admin: any, charge: Stripe.Charge, payment: NonNullable<Awaited<ReturnType<typeof paymentForCharge>>>) {
   if (charge.amount_refunded < charge.amount) {
     // The rest is still paid. This is also how a refund that failed comes back.
     const refunded = Math.round(charge.amount_refunded) / 100;

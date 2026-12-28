@@ -189,6 +189,23 @@ export type JobPayment = {
   disputeStatus?: 'open' | 'won' | 'lost';
 };
 
+/** The one set of figures for a job. Worked out by the database (job_money). */
+export type JobMoney = {
+  // What was agreed, or what the finished job came to. Nothing until a quote is accepted.
+  price?: number;
+  deposit?: number;
+  depositPaid: number;
+  // Before any refund.
+  paid: number;
+  refunded: number;
+  leftToPay: number;
+  // Not sent to customers.
+  commission?: number;
+  businessReceived?: number;
+  businessDue?: number;
+  dispute?: 'open' | 'won' | 'lost';
+};
+
 /** A finished job the customer still owes money on. */
 export type UnpaidJob = { requestId: string; caseNumber: number; companyName: string; customerName: string; due: number; dueSince: string; canPay: boolean };
 
