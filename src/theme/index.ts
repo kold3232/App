@@ -22,8 +22,8 @@ export const colors = {
   pendingBg: '#E2E8F0',
   info: '#1D4ED8',
   infoBg: '#DBEAFE',
-  buttonGradientStart: '#4B5563',
-  buttonGradientEnd: '#9CA3AF',
+  buttonGradientStart: '#0F1E46',
+  buttonGradientEnd: '#22356B',
   accentGradientStart: '#1D4ED8',
   accentGradientEnd: '#4FA3F7',
 };

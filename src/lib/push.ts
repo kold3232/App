@@ -6,7 +6,8 @@ import { supabase } from './supabase';
 
 // Show an alert even when the app is open, otherwise a business watching one
 // screen gets no sign that a job landed on another.
-Notifications.setNotificationHandler({
+// Browsers get no push notifications from the app (yet), so the web build skips this.
+if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
@@ -23,9 +24,12 @@ Notifications.setNotificationHandler({
  * a refused prompt, Expo Go — because none of those should stop someone using
  * the app. They just will not get notifications.
  */
-export async function registerForPushNotifications(userId: string): Promise<string | null> {
+export async function registerForPushNotifications(
+  userId: string,
+  options: { ask?: boolean } = { ask: true }
+): Promise<string | null> {
   // Push tokens are only issued to real hardware.
-  if (!Device.isDevice) return null;
+  if (Platform.OS === 'web' || !Device.isDevice) return null;
 
   try {
     // Android 13+ needs the channel to exist before a token is issued.
@@ -40,7 +44,11 @@ export async function registerForPushNotifications(userId: string): Promise<stri
     let status = existing.status;
     // Only prompt if we have never asked. Asking again after a refusal does
     // nothing on iOS anyway, and iOS only ever shows the prompt once.
-    if (status !== 'granted' && existing.canAskAgain) {
+    // iOS only ever shows the prompt once, so customers are asked at the
+    // moment it obviously helps (after sending their first request), not the
+    // second they sign in. Businesses are asked straight away: jobs are the
+    // whole point for them.
+    if (status !== 'granted' && existing.canAskAgain && options.ask !== false) {
       const requested = await Notifications.requestPermissionsAsync({
         ios: { allowAlert: true, allowBadge: true, allowSound: true },
       });
@@ -71,7 +79,7 @@ export async function registerForPushNotifications(userId: string): Promise<stri
 
 /** Called on sign-out so a shared handset stops receiving the old account's jobs. */
 export async function unregisterPushToken() {
-  if (!Device.isDevice) return;
+  if (Platform.OS === 'web' || !Device.isDevice) return;
   try {
     const projectId =
       Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
@@ -96,6 +104,8 @@ export type PushEvent =
   | 'deposit_requested'
   | 'deposit_paid'
   | 'job_paid'
+  // A customer report; only admins are told.
+  | 'problem_reported'
   // No job attached — these land in the admin queue and only admins hear
   // about them.
   | 'business_applied'

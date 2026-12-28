@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useStripe } from '@stripe/stripe-react-native';
+import { useStripe } from '../lib/stripe';
 import { createURL } from 'expo-linking';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { DEFAULT_CATEGORIES } from '../data/categories';
 import { DEMO_MODE, buildDemoCompanies } from '../data/demoBusinesses';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { WEB_BASE_PATH } from '../lib/webBase';
 import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia } from '../lib/mediaUpload';
 import { googleMapsUrl } from '../utils/maps';
 import { registerForPushNotifications, sendPushForEvent, unregisterPushToken } from '../lib/push';
@@ -30,6 +31,9 @@ import {
   ChatMessageSender,
   Company,
   CompanyProfile,
+  CommissionSummary,
+  JobReport,
+  JobReportKind,
   CustomerProfile,
   GalleryImage,
   JobPayment,
@@ -46,6 +50,7 @@ import {
 } from '../types';
 import { toDisplayName } from '../utils/name';
 import { NOT_SIGNED_IN, saveError } from '../utils/saveError';
+import { DEFAULT_CERTIFICATE_CATEGORIES, listingCertificateCheck } from '../lib/vetting';
 
 const STORAGE_KEYS = {
   mode: '@sortedforyou/mode',
@@ -58,14 +63,27 @@ const STORAGE_KEYS = {
 // Flat commission structure: 10% on jobs of £500 or less, 5% above £500.
 // At launch every business has its first month free, so nobody owes commission.
 // The server (create-job-payment) is what actually decides what is taken.
-const COMMISSION_FREE_AT_LAUNCH = true;
+export const COMMISSION_FREE_AT_LAUNCH = true;
 export const COMMISSION_RATE = (jobValue: number) =>
   COMMISSION_FREE_AT_LAUNCH ? 0 : jobValue > 500 ? 0.05 : 0.1;
 
 // Where Supabase sends someone after they tap the reset link in their email.
 // Must also be listed under Authentication -> URL Configuration -> Redirect
 // URLs in the Supabase dashboard, or Supabase ignores it.
-export const RESET_PASSWORD_REDIRECT = 'rockserv://reset-password';
+// On the website the link has to come back to the site itself, so it is built
+// from wherever the site is being served. Both forms need to be on the list.
+export const RESET_PASSWORD_REDIRECT =
+  Platform.OS === 'web' && typeof window !== 'undefined'
+    ? `${window.location.origin}${WEB_BASE_PATH}/reset-password`
+    : 'rockserv://reset-password';
+
+// In a browser the recovery tokens sit in the address bar, where they would be
+// saved to history, synced across devices and shown to anyone looking at the
+// screen. Once read, they are wiped from the URL.
+function clearAuthParamsFromAddressBar() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  window.history.replaceState(null, '', `${WEB_BASE_PATH}/`);
+}
 
 // Supabase returns the recovery tokens in the URL fragment (implicit flow),
 // e.g. rockserv://reset-password#access_token=...&type=recovery. Errors come
@@ -77,7 +95,8 @@ function parseAuthParams(url: string): Record<string, string> {
   if (url.indexOf(marker) < 0) return out;
   raw.split('&').forEach((pair) => {
     const [key, value] = pair.split('=');
-    if (key) out[decodeURIComponent(key)] = decodeURIComponent(value ?? '');
+    // Form encoding: '+' means a space (Supabase sends error text that way).
+    if (key) out[decodeURIComponent(key)] = decodeURIComponent((value ?? '').replace(/\+/g, ' '));
   });
   return out;
 }
@@ -121,6 +140,40 @@ function generateInviteCode() {
   }
   return out;
 }
+
+type CategoryOverride = {
+  groupId?: CategoryGroupId;
+  status?: Category['status'];
+  name?: string;
+  description?: string;
+  icon?: string;
+  needsCertificate?: boolean;
+};
+
+export type ChatThread = {
+  requestId: string;
+  lastMessageAt: string;
+  lastMessageText: string;
+  /** The newest message is a quote, so the customer has a price to answer. */
+  lastIsQuote: boolean;
+  lastSender: 'customer' | 'business';
+  unread: number;
+  // When the other side last opened the chat, for the "Seen" tick.
+  otherLastReadAt?: string;
+};
+
+export type SaveCategoryInput = {
+  // null for a brand-new category; the slug is made from the name.
+  id: string | null;
+  name: string;
+  description: string;
+  icon: Category['icon'];
+  groupId: CategoryGroupId;
+  live: boolean;
+  needsCertificate?: boolean;
+  // Set when this is a business's suggestion being approved.
+  proposalId?: string;
+};
 
 type AppContextValue = {
   isReady: boolean;
@@ -210,6 +263,13 @@ type AppContextValue = {
   categories: Category[];
   toggleCategoryStatus: (id: string) => void;
   addCategory: (category: Category) => void;
+  saveCategory: (input: SaveCategoryInput) => Promise<{ error?: string }>;
+  // Messages tab. Empty until it has loaded (chatThreadsAvailable false).
+  chatThreads: ChatThread[];
+  chatThreadsAvailable: boolean;
+  unreadMessages: number;
+  refreshChatThreads: () => Promise<void>;
+  markChatRead: (requestId: string) => Promise<void>;
   proposeCategory: (name: string) => Promise<{ error?: string }>;
   myProposedCategories: ProposedCategory[];
   pendingCategories: ProposedCategory[];
@@ -232,6 +292,25 @@ type AppContextValue = {
   reinstateBusiness: (id: string) => Promise<void>;
   addComplaintFlag: (id: string, note: string) => Promise<void>;
   markCommissionPaid: (id: string) => Promise<void>;
+  fetchBusinessCommissionRate: (businessId: string) => Promise<number | null | undefined>;
+  setBusinessCommissionRate: (businessId: string, rate: number | null) => Promise<{ error?: string }>;
+  fetchCommissionFreeUntil: () => Promise<string | null | undefined>;
+  setCommissionFreeUntil: (iso: string | null) => Promise<{ error?: string }>;
+  // Round 9. Commission: a business's own summary (or any, for an admin), and Pay now.
+  fetchCommissionSummary: (businessId?: string) => Promise<CommissionSummary | null>;
+  // Customer: cancel, and report a no-show or a problem.
+  cancelRequest: (requestId: string) => Promise<{ error?: string; refunded?: number; keptDeposit?: number }>;
+  reportJob: (requestId: string, kind: JobReportKind, reason: string, details: string) => Promise<{ error?: string }>;
+  fetchMyReports: () => Promise<JobReport[]>;
+  // Admin: reports and vetting.
+  fetchOpenReports: () => Promise<JobReport[]>;
+  resolveReport: (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => Promise<{ error?: string; strikes?: number; suspended?: boolean }>;
+  setVettingWaived: (businessId: string, waived: boolean) => Promise<{ error?: string }>;
+  setDocumentExpiry: (documentId: string, expiresOn: string | null) => Promise<{ error?: string }>;
+  // Round 10: several listings under one business.
+  setListingCommissionRate: (listingId: string, rate: number | null) => Promise<{ error?: string }>;
+  setListingPaused: (listingId: string, paused: boolean) => Promise<{ error?: string }>;
+  setBusinessFreeUntil: (businessId: string, iso: string | null) => Promise<{ error?: string }>;
   // Verification documents.
   myDocuments: BusinessDocument[];
   myVerificationStatus: VerificationStatus;
@@ -376,6 +455,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [mode, setModeState] = useState<UserMode | null>(null);
+  const modeRef = React.useRef<UserMode | null>(null);
+  modeRef.current = mode;
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [myListings, setMyListings] = useState<CompanyProfile[]>([]);
   const [myListingIds, setMyListingIds] = useState<Set<string>>(new Set());
@@ -388,7 +469,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
   const [responseTimes, setResponseTimes] = useState<Map<string, { minutes: number; samples: number }>>(new Map());
-  const [categoryOverrides, setCategoryOverrides] = useState<Record<string, { groupId?: CategoryGroupId; status?: Category['status'] }>>({});
+  const [categoryOverrides, setCategoryOverrides] = useState<Record<string, CategoryOverride>>({});
 
   // Built-in categories ship with the app; approved business proposals are
   // merged on top as live entries in the "Other" group. A proposal is only
@@ -408,13 +489,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
     // Admin moves (group, live/coming-soon) are stored server-side and
     // applied last, so they win over whatever shipped in the app bundle.
-    return [...baseCategories, ...approved].map((c) => {
+    // Categories the RockServ team created from the admin screen live only
+    // in category_overrides, so anything there with a name and no built-in
+    // or proposal behind it is a category in its own right.
+    const known = new Set([...baseCategories, ...approved].map((c) => c.id));
+    const custom = Object.entries(categoryOverrides)
+      .filter(([slug, o]) => !known.has(slug) && !!o.name)
+      .map<Category>(([slug, o]) => ({
+        id: slug,
+        name: o.name!,
+        icon: (o.icon as Category['icon']) ?? 'pricetag-outline',
+        description: o.description ?? '',
+        status: o.status ?? 'coming-soon',
+        groupId: o.groupId ?? 'other',
+      }));
+    return [...baseCategories, ...approved, ...custom]
+      .map((c) => ({ ...c, needsCertificate: DEFAULT_CERTIFICATE_CATEGORIES.includes(c.id) }))
+      .map((c) => {
       const override = categoryOverrides[c.id];
       if (!override) return c;
       return {
         ...c,
+        name: override.name || c.name,
+        description: override.description ?? c.description,
+        icon: (override.icon as Category['icon']) || c.icon,
         groupId: override.groupId ?? c.groupId,
         status: override.status ?? c.status,
+        needsCertificate: override.needsCertificate ?? c.needsCertificate,
       };
     });
   }, [baseCategories, proposedCategories, categoryOverrides]);
@@ -682,13 +783,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // additionally sees its own, an admin sees everything. One query covers
   // all three cases rather than branching on role here.
   const refreshCategoryOverrides = useCallback(async () => {
-    const { data, error } = await supabase.from('category_overrides').select('slug, group_id, status');
+    // If name/description/icon cannot be read,
+    // fall back to the old columns so groups and live switches still work.
+    let { data, error } = await supabase
+      .from('category_overrides')
+      .select('slug, group_id, status, name, description, icon, needs_certificate');
+    if (error) {
+      ({ data, error } = await supabase
+        .from('category_overrides')
+        .select('slug, group_id, status, name, description, icon') as any);
+    }
+    if (error) {
+      ({ data, error } = await supabase.from('category_overrides').select('slug, group_id, status') as any);
+    }
     if (error || !data) return;
-    const next: Record<string, { groupId?: CategoryGroupId; status?: Category['status'] }> = {};
-    data.forEach((row) => {
+    const next: Record<string, CategoryOverride> = {};
+    (data as any[]).forEach((row) => {
       next[row.slug] = {
         groupId: (row.group_id as CategoryGroupId) ?? undefined,
         status: (row.status as Category['status']) ?? undefined,
+        name: row.name ?? undefined,
+        description: row.description ?? undefined,
+        icon: row.icon ?? undefined,
+        needsCertificate: row.needs_certificate ?? undefined,
       };
     });
     setCategoryOverrides(next);
@@ -774,6 +891,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // request in the table back (see "Admins can view all requests"). It's not
   // a substitute for real pagination/search once admin case volume outgrows
   // this — just a floor against an unbounded fetch until that's built.
+  const [chatThreads, setChatThreads] = useState<ChatThread[]>([]);
+  const [chatThreadsAvailable, setChatThreadsAvailable] = useState(false);
+
+  const refreshChatThreads = useCallback(async () => {
+    const { data: sess } = await supabase.auth.getSession();
+    if (!sess.session) return;
+    const { data, error } = await supabase.rpc('my_chat_threads');
+    if (error || !data) {
+      setChatThreadsAvailable(false);
+      return;
+    }
+    setChatThreadsAvailable(true);
+    setChatThreads(
+      (data as any[]).map((row) => ({
+        requestId: row.request_id,
+        lastMessageAt: row.last_message_at,
+        lastMessageText:
+          row.last_message_kind === 'image'
+            ? 'Photo'
+            : row.last_message_kind === 'quote'
+              ? 'Sent a quote'
+              : (row.last_message_text ?? ''),
+        lastIsQuote: row.last_message_kind === 'quote',
+        lastSender: row.last_sender,
+        unread: Number(row.unread_count ?? 0),
+        otherLastReadAt: row.other_last_read_at ?? undefined,
+      }))
+    );
+  }, []);
+
+  const markChatRead = useCallback(async (requestId: string) => {
+    setChatThreads((prev) => prev.map((t) => (t.requestId === requestId ? { ...t, unread: 0 } : t)));
+    await supabase.rpc('mark_chat_read', { p_request_id: requestId });
+  }, []);
+
+  const unreadMessages = useMemo(() => chatThreads.reduce((sum, t) => sum + t.unread, 0), [chatThreads]);
+
   const refreshRequests = useCallback(async () => {
     const { data, error } = await supabase
       .from('service_requests')
@@ -825,6 +979,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const handleUrl = async (url: string | null) => {
       if (!url || !url.includes('reset-password')) return;
       const params = parseAuthParams(url);
+      clearAuthParamsFromAddressBar();
 
       if (params.error_description || params.error) {
         notifyAlert(
@@ -872,7 +1027,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ]);
         // Deliberately not awaited: a refused permission prompt or a missing
         // APNs key must not hold up the app opening.
-        registerForPushNotifications(session.user.id);
+        registerForPushNotifications(session.user.id, { ask: modeRef.current !== 'customer' });
       } else {
         setAuthEmail(null);
         setCustomerProfile(null);
@@ -926,6 +1081,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       pending = setTimeout(() => {
         pending = null;
         refreshRequests();
+        refreshChatThreads();
       }, 300);
     };
 
@@ -939,7 +1095,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (pending) clearTimeout(pending);
       supabase.removeChannel(channel);
     };
-  }, [customerProfile, businessAccount, isAdminUser, myEmployment, authLoading, refreshRequests]);
+  }, [customerProfile, businessAccount, isAdminUser, myEmployment, authLoading, refreshRequests, refreshChatThreads]);
+
+  // First load of the Messages list once someone is signed in.
+  useEffect(() => {
+    if (customerProfile || businessAccount) refreshChatThreads();
+    else setChatThreads([]);
+  }, [customerProfile, businessAccount, refreshChatThreads]);
 
   // Business listings, reviews and approved categories are public — anyone can
   // browse them regardless of login state.
@@ -1102,6 +1264,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       sendPushForEvent(data.id as string, 'new_request');
+      // Now the customer is waiting on a reply, so a notification obviously
+      // helps them: this is when to ask.
+      const { data: sess } = await supabase.auth.getSession();
+      if (sess.session) registerForPushNotifications(sess.session.user.id, { ask: true });
       setRequests((prev) => [mapRequestRow(data, input.contact), ...prev]);
       return data.id as string;
     },
@@ -1118,12 +1284,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const completeRequest = useCallback(async (id: string, jobValue: number) => {
-    const commission = Math.round(jobValue * COMMISSION_RATE(jobValue) * 100) / 100;
-    const { error } = await supabase
+    let commission = Math.round(jobValue * COMMISSION_RATE(jobValue) * 100) / 100;
+    const { data: saved, error } = await supabase
       .from('service_requests')
       .update({ status: 'completed', job_value: jobValue, commission, customer_confirmed: false })
-      .eq('id', id);
+      .eq('id', id)
+      .select('commission')
+      .maybeSingle();
     if (error) return { error: saveError(error) };
+    // The database works out the real figure, so show what it saved.
+    if (saved?.commission != null) commission = Number(saved.commission);
     sendPushForEvent(id, 'job_completed');
     setRequests((prev) =>
       prev.map((r) =>
@@ -1603,6 +1773,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAdminListings, refreshBusinessListings]
   );
 
+  // Hides one listing from customers without touching the business's others.
+  const setListingPaused = useCallback(
+    async (id: string, paused: boolean) => {
+      const { error } = await supabase
+        .from('business_listings')
+        .update({ listing_status: paused ? 'paused' : 'approved' })
+        .eq('id', id);
+      if (error) {
+        return {
+          error: saveError(error),
+        };
+      }
+      await refreshAdminListings();
+      refreshBusinessListings();
+      return {};
+    },
+    [refreshAdminListings, refreshBusinessListings]
+  );
+
   const updateListing = useCallback(
     async (id: string, profile: Omit<CompanyProfile, 'id'>) => {
       const { error } = await supabase
@@ -1872,6 +2061,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [categories, refreshCategoryOverrides]
   );
 
+  /**
+   * Creates or edits a category for everyone. Saved in category_overrides,
+   * which every app reads, so customers see it straight away. When the admin
+   * is approving a business's suggestion, its proposal is marked approved too.
+   */
+  const saveCategory = useCallback(
+    async (input: SaveCategoryInput): Promise<{ error?: string }> => {
+      const name = input.name.trim();
+      if (!name) return { error: 'Give the category a name.' };
+      const slug =
+        input.id ?? name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+      if (!slug) return { error: 'Use letters or numbers in the name.' };
+      if (!input.id && categories.some((c) => c.id === slug)) {
+        return { error: 'A category with that name already exists.' };
+      }
+      const row = {
+        slug,
+        name,
+        description: input.description.trim(),
+        icon: input.icon,
+        group_id: input.groupId,
+        status: input.live ? 'live' : 'coming-soon',
+        updated_at: new Date().toISOString(),
+        ...(input.needsCertificate === undefined ? {} : { needs_certificate: input.needsCertificate }),
+      };
+      setCategoryOverrides((prev) => ({
+        ...prev,
+        [slug]: {
+          name,
+          description: row.description,
+          icon: input.icon,
+          groupId: input.groupId,
+          status: row.status as Category['status'],
+          needsCertificate: input.needsCertificate,
+        },
+      }));
+      let { error } = await supabase.from('category_overrides').upsert(row, { onConflict: 'slug' });
+      if (error && error.message.includes('needs_certificate')) {
+        // Round 9 SQL not run yet: save everything except the certificate switch.
+        const { needs_certificate: _skip, ...rest } = row as any;
+        ({ error } = await supabase.from('category_overrides').upsert(rest, { onConflict: 'slug' }));
+      }
+      if (error) {
+        await refreshCategoryOverrides();
+        return {
+          error: error.message.includes('column')
+            ? 'Categories can’t be edited right now. Please try again.'
+            : error.message,
+        };
+      }
+      if (input.proposalId) {
+        await supabase
+          .from('proposed_categories')
+          .update({ status: 'approved', reviewed_at: new Date().toISOString() })
+          .eq('id', input.proposalId);
+        setProposedCategories((prev) =>
+          prev.map((p) => (p.id === input.proposalId ? { ...p, status: 'approved' } : p))
+        );
+      }
+      return {};
+    },
+    [categories, refreshCategoryOverrides]
+  );
+
   const addCategory = useCallback((category: Category) => {
     setBaseCategories((prev) => {
       const next = [...prev, category];
@@ -1995,17 +2248,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshAdminBusinesses = useCallback(async () => {
-    const [{ data: bizRows, error: bizError }, { data: listingRows }, { data: reqRows }, { data: flagRows }] =
+    const BASE_COLUMNS =
+      'id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note';
+    const [bizResult, { data: listingRows }, { data: reqRows }, { data: flagRows }, docResult, strikeResult] =
       await Promise.all([
         supabase
           .from('businesses')
-          .select('id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note, closed_at')
+          .select(`${BASE_COLUMNS}, vetting_waived, paused_reason, closed_at`)
           .order('created_at', { ascending: false }),
         supabase.from('business_listings').select('id, business_id, category_ids'),
         supabase.from('service_requests').select('listing_id, status, commission, commission_paid'),
         supabase.from('business_flags').select('id, business_id, note, created_at'),
+        supabase.from('business_documents').select('business_id, kind, status, expires_on'),
+        supabase.from('job_reports').select('business_id').eq('kind', 'no_show').eq('status', 'upheld'),
       ]);
+    let { data: bizRows, error: bizError } = bizResult as { data: any[] | null; error: any };
+    if (bizError) {
+      // Round 9 SQL not run yet.
+      ({ data: bizRows, error: bizError } = (await supabase
+        .from('businesses')
+        .select(BASE_COLUMNS)
+        .order('created_at', { ascending: false })) as any);
+    }
     if (bizError || !bizRows) return;
+    let docRows = (docResult.data ?? []) as any[];
+    if (docResult.error) {
+      docRows = ((await supabase.from('business_documents').select('business_id, kind, status')).data ?? []) as any[];
+    }
+    const strikeRows = (strikeResult.data ?? []) as { business_id: string }[];
     const listings = listingRows ?? [];
     const requestsByListing = reqRows ?? [];
     const flagsByBusiness = flagRows ?? [];
@@ -2041,6 +2311,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           flags: flagsByBusiness
             .filter((f) => f.business_id === b.id)
             .map((f) => ({ id: f.id, note: f.note, createdAt: f.created_at })),
+          vettingWaived: !!b.vetting_waived,
+          pausedReason: b.paused_reason ?? null,
+          documents: docRows
+            .filter((d) => d.business_id === b.id)
+            .map((d) => ({ kind: d.kind, status: d.status, expiresOn: d.expires_on ?? undefined })),
+          strikes: strikeRows.filter((r) => r.business_id === b.id).length,
         };
       })
     );
@@ -2059,17 +2335,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .update({ application_status: 'approved', business_status: 'active', is_approved: true })
         .eq('id', id);
       // Approving the account approves whatever it set up while waiting, so a
-      // new business's first listing needs no second tap.
-      await supabase
+      // new business's first listing needs no second tap. A listing whose
+      // trade needs a certificate the business has not got stays waiting;
+      // the business's other listings still go live.
+      const business = adminBusinesses.find((b) => b.id === id);
+      const { data: pendingRows } = await supabase
         .from('business_listings')
-        .update({ listing_status: 'approved', listing_rejection_reason: '' })
+        .select('id, category_ids')
         .eq('business_id', id)
         .eq('listing_status', 'pending');
+      const ready = ((pendingRows ?? []) as { id: string; category_ids: string[] | null }[])
+        .filter((l) => listingCertificateCheck(business, l.category_ids ?? [], categories).ok)
+        .map((l) => l.id);
+      if (ready.length > 0) {
+        await supabase
+          .from('business_listings')
+          .update({ listing_status: 'approved', listing_rejection_reason: '' })
+          .in('id', ready);
+      }
       refreshAdminBusinesses();
       refreshAdminListings();
       refreshBusinessListings();
     },
-    [refreshAdminBusinesses, refreshAdminListings, refreshBusinessListings]
+    [adminBusinesses, categories, refreshAdminBusinesses, refreshAdminListings, refreshBusinessListings]
   );
 
   const rejectAdminApplication = useCallback(
@@ -2107,6 +2395,197 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAdminBusinesses]
   );
 
+  /** A business's own rate, or null for the standard 10% / 5%. Undefined if it could not be read. */
+  const fetchBusinessCommissionRate = useCallback(async (businessId: string): Promise<number | null | undefined> => {
+    const { data, error } = await supabase
+      .from('businesses')
+      .select('commission_rate')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (error || !data) return undefined;
+    return data.commission_rate == null ? null : Number(data.commission_rate);
+  }, []);
+
+  const setBusinessCommissionRate = useCallback(
+    async (businessId: string, rate: number | null): Promise<{ error?: string }> => {
+      const { error } = await supabase.from('businesses').update({ commission_rate: rate }).eq('id', businessId);
+      if (error) return { error: saveError(error) };
+      return {};
+    },
+    []
+  );
+
+  /** ISO date jobs must be requested before to be commission-free, or null. Undefined if not set up yet. */
+  const fetchCommissionFreeUntil = useCallback(async (): Promise<string | null | undefined> => {
+    const { data, error } = await supabase.from('app_settings').select('commission_free_until').eq('id', 1).maybeSingle();
+    if (error || !data) return undefined;
+    return data.commission_free_until ?? null;
+  }, []);
+
+  const setCommissionFreeUntil = useCallback(async (iso: string | null): Promise<{ error?: string }> => {
+    const { error } = await supabase
+      .from('app_settings')
+      .update({ commission_free_until: iso, updated_at: new Date().toISOString() })
+      .eq('id', 1);
+    if (error) return { error: saveError(error) };
+    return {};
+  }, []);
+
+
+  // --- Round 9: commission, cancellations, reports, vetting ----------------
+
+  const fetchCommissionSummary = useCallback(async (businessId?: string): Promise<CommissionSummary | null> => {
+    const { data, error } = await supabase.rpc('commission_summary', businessId ? { p_business_id: businessId } : {});
+    if (error || !data) return null;
+    const d = data as any;
+    return {
+      rate: d.rate == null ? null : Number(d.rate),
+      freeUntil: d.free_until ?? null,
+      dueSince: d.due_since ?? null,
+      paused: !!d.paused,
+      owed: Number(d.owed ?? 0),
+      items: ((d.items ?? []) as any[]).map((i) => ({
+        requestId: i.request_id,
+        caseNumber: Number(i.case_number),
+        jobValue: Number(i.job_value ?? 0),
+        owed: Number(i.owed ?? 0),
+        listingName: i.listing_name ?? undefined,
+      })),
+      ownFreeUntil: d.own_free_until ?? null,
+      listings: ((d.listings ?? []) as any[]).map((l) => ({
+        id: l.id,
+        name: l.name ?? '',
+        rate: l.rate == null ? null : Number(l.rate),
+        status: l.status ?? 'approved',
+        jobs: Number(l.jobs ?? 0),
+        jobValue: Number(l.job_value ?? 0),
+        monthValue: Number(l.month_value ?? 0),
+      })),
+      cardCommission: Number(d.card_commission ?? 0),
+      cashCommissionPaid: Number(d.cash_commission_paid ?? 0),
+      strikes: Number(d.strikes ?? 0),
+    };
+  }, []);
+
+  const cancelRequest = useCallback(
+    async (requestId: string) => {
+      const { data, error } = await supabase.functions.invoke<{ refunded?: number; keptDeposit?: number }>(
+        'cancel-request',
+        { body: { requestId } }
+      );
+      if (error) return { error: await edgeFunctionError(error, 'Could not cancel. Please try again.') };
+      await refreshRequests();
+      return { refunded: data?.refunded ?? 0, keptDeposit: data?.keptDeposit ?? 0 };
+    },
+    [refreshRequests]
+  );
+
+  const mapReportRow = (row: any): JobReport => ({
+    id: row.id,
+    requestId: row.request_id,
+    businessId: row.business_id ?? undefined,
+    kind: row.kind,
+    reason: row.reason ?? '',
+    details: row.details ?? '',
+    status: row.status,
+    adminNote: row.admin_note ?? '',
+    createdAt: row.created_at,
+  });
+
+  const reportJob = useCallback(
+    async (requestId: string, kind: JobReportKind, reason: string, details: string): Promise<{ error?: string }> => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user.id;
+      if (!userId) return { error: 'Please log in first.' };
+      const { error } = await supabase
+        .from('job_reports')
+        .insert({ request_id: requestId, customer_id: userId, kind, reason, details: details.slice(0, 2000) });
+      if (error) {
+        if (error.code === '23505') return { error: 'You have already reported this. RockServ will be in touch.' };
+        if (error.message.includes('job_reports')) return { error: 'Reporting is not switched on yet. Email RockServ at rockserv@gmail.com.' };
+        return { error: error.message };
+      }
+      void sendPushForEvent(requestId, 'problem_reported');
+      return {};
+    },
+    []
+  );
+
+  const fetchMyReports = useCallback(async (): Promise<JobReport[]> => {
+    const { data, error } = await supabase.from('job_reports').select('*').order('created_at', { ascending: false });
+    if (error || !data) return [];
+    return data.map(mapReportRow);
+  }, []);
+
+  const fetchOpenReports = useCallback(async (): Promise<JobReport[]> => {
+    const { data, error } = await supabase
+      .from('job_reports')
+      .select('*')
+      .eq('status', 'open')
+      .order('created_at', { ascending: true });
+    if (error || !data) return [];
+    const reports = data.map(mapReportRow);
+    const ids = reports.map((r) => r.requestId);
+    if (ids.length === 0) return reports;
+    const { data: reqRows } = await supabase
+      .from('service_requests')
+      .select('id, case_number, company_name, customer_display_name, job_value, quoted_amount')
+      .in('id', ids);
+    return reports.map((r) => {
+      const req = (reqRows ?? []).find((q: any) => q.id === r.requestId) as any;
+      return {
+        ...r,
+        caseNumber: req?.case_number,
+        companyName: req?.company_name,
+        customerName: req?.customer_display_name || 'Customer',
+        jobValue: req?.job_value ?? req?.quoted_amount ?? undefined,
+      };
+    });
+  }, []);
+
+  const resolveReport = useCallback(
+    async (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => {
+      const { data, error } = await supabase.functions.invoke<{ strikes?: number; suspended?: boolean }>('resolve-report', {
+        body: { reportId, action, note: note ?? '' },
+      });
+      if (error) return { error: await edgeFunctionError(error, 'Could not save that.') };
+      await refreshAdminBusinesses();
+      return { strikes: data?.strikes, suspended: data?.suspended };
+    },
+    [refreshAdminBusinesses]
+  );
+
+  const setVettingWaived = useCallback(
+    async (businessId: string, waived: boolean): Promise<{ error?: string }> => {
+      const { error } = await supabase.from('businesses').update({ vetting_waived: waived }).eq('id', businessId);
+      if (error) return { error: saveError(error) };
+      await refreshAdminBusinesses();
+      return {};
+    },
+    [refreshAdminBusinesses]
+  );
+
+  const setDocumentExpiry = useCallback(
+    async (documentId: string, expiresOn: string | null): Promise<{ error?: string }> => {
+      const { error } = await supabase.from('business_documents').update({ expires_on: expiresOn }).eq('id', documentId);
+      if (error) return { error: saveError(error) };
+      await refreshAdminBusinesses();
+      return {};
+    },
+    [refreshAdminBusinesses]
+  );
+
+
+  const setListingCommissionRate = useCallback(async (listingId: string, rate: number | null) => {
+    const { error } = await supabase.from('business_listings').update({ commission_rate: rate }).eq('id', listingId);
+    return error ? { error: saveError(error) } : {};
+  }, []);
+
+  const setBusinessFreeUntil = useCallback(async (businessId: string, iso: string | null) => {
+    const { error } = await supabase.from('businesses').update({ commission_free_until: iso }).eq('id', businessId);
+    return error ? { error: saveError(error) } : {};
+  }, []);
+
   const markCommissionPaid = useCallback(
     async (id: string) => {
       const { data: listingRows } = await supabase.from('business_listings').select('id').eq('business_id', id);
@@ -2119,6 +2598,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .eq('status', 'completed')
           .eq('commission_paid', false);
       }
+      // Settled by hand (cash, bank transfer): clear the due date and lift a
+      // commission pause.
+      await supabase.from('businesses').update({ commission_due_since: null }).eq('id', id);
+      await supabase
+        .from('businesses')
+        .update({ business_status: 'active' })
+        .eq('id', id)
+        .eq('paused_reason', 'commission');
       refreshAdminBusinesses();
     },
     [refreshAdminBusinesses]
@@ -2457,6 +2944,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       status: row.status,
       adminNote: row.admin_note ?? '',
       uploadedAt: row.uploaded_at,
+      expiresOn: row.expires_on ?? undefined,
     }),
     []
   );
@@ -2622,6 +3110,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       toggleCategoryStatus,
       addCategory,
+      saveCategory,
+      chatThreads,
+      chatThreadsAvailable,
+      unreadMessages,
+      refreshChatThreads,
+      markChatRead,
       proposeCategory,
       myProposedCategories,
       pendingCategories,
@@ -2642,6 +3136,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reinstateBusiness,
       addComplaintFlag,
       markCommissionPaid,
+      fetchBusinessCommissionRate,
+      setBusinessCommissionRate,
+      fetchCommissionFreeUntil,
+      setCommissionFreeUntil,
+      fetchCommissionSummary,
+      cancelRequest,
+      reportJob,
+      fetchMyReports,
+      fetchOpenReports,
+      resolveReport,
+      setVettingWaived,
+      setDocumentExpiry,
+      setListingCommissionRate,
+      setListingPaused,
+      setBusinessFreeUntil,
       myDocuments,
       myVerificationStatus,
       refreshMyDocuments,
@@ -2747,6 +3256,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       categories,
       toggleCategoryStatus,
       addCategory,
+      saveCategory,
+      chatThreads,
+      chatThreadsAvailable,
+      unreadMessages,
+      refreshChatThreads,
+      markChatRead,
       proposeCategory,
       myProposedCategories,
       pendingCategories,
@@ -2767,6 +3282,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reinstateBusiness,
       addComplaintFlag,
       markCommissionPaid,
+      fetchBusinessCommissionRate,
+      setBusinessCommissionRate,
+      fetchCommissionFreeUntil,
+      setCommissionFreeUntil,
+      fetchCommissionSummary,
+      cancelRequest,
+      reportJob,
+      fetchMyReports,
+      fetchOpenReports,
+      resolveReport,
+      setVettingWaived,
+      setDocumentExpiry,
+      setListingCommissionRate,
+      setListingPaused,
+      setBusinessFreeUntil,
       myDocuments,
       myVerificationStatus,
       refreshMyDocuments,

@@ -13,10 +13,12 @@ import {
 } from 'react-native';
 import { Button, Card, Chip, EmptyState, SectionLabel, Select } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
+import { SignUpSheet } from '../../components/SignUpSheet';
 import { GIBRALTAR_AREAS } from '../../data/areas';
 import { BrowseStackParamList } from '../../navigation/types';
 import { colors, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { useFormWidth } from '../../lib/layout';
 
 type Props = NativeStackScreenProps<BrowseStackParamList, 'InstantBook'>;
 
@@ -29,19 +31,30 @@ function timeLabel(iso: string) {
 }
 
 export default function InstantBookScreen({ route, navigation }: Props) {
-  const { addRequest, categories, businessListings, fetchAvailableSlots } = useApp();
+  const formWidth = useFormWidth();
+  const { addRequest, categories, businessListings, fetchAvailableSlots, customerProfile } = useApp();
   const company = businessListings.find((c) => c.id === route.params.companyId);
 
   const [slots, setSlots] = useState<string[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(true);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
+  // Someone signed in has already told us these once.
+  const [customerName, setCustomerName] = useState(customerProfile?.name ?? '');
+  const [phone, setPhone] = useState(customerProfile?.phone ?? '');
+  const [address, setAddress] = useState(customerProfile?.address ?? '');
   const [area, setArea] = useState<string | null>(null);
   const [isBusinessCustomer, setIsBusinessCustomer] = useState(false);
   const [companyName, setCompanyName] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showSignUp, setShowSignUp] = useState(false);
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+  useEffect(() => {
+    if (pendingSubmit && customerProfile) {
+      setPendingSubmit(false);
+      handleSubmit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSubmit, customerProfile]);
 
   // The free slots are worked out server-side from this listing's own working
   // days and hours, minus anything already in its calendar.
@@ -80,6 +93,11 @@ export default function InstantBookScreen({ route, navigation }: Props) {
 
   async function handleSubmit() {
     if (!selectedSlot) return;
+    if (!customerProfile) {
+      setPendingSubmit(true);
+      setShowSignUp(true);
+      return;
+    }
     setSubmitting(true);
     const id = await addRequest({
       companyId: company!.id,
@@ -118,7 +136,7 @@ export default function InstantBookScreen({ route, navigation }: Props) {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }, formWidth]}
       >
         <Text style={styles.title}>Book a time</Text>
         <Text style={styles.subtitle}>With {company.name} — confirmed instantly</Text>
@@ -231,6 +249,14 @@ export default function InstantBookScreen({ route, navigation }: Props) {
           </>
         )}
       </ScrollView>
+      <SignUpSheet
+        visible={showSignUp && !customerProfile}
+        onClose={() => {
+          setShowSignUp(false);
+          setPendingSubmit(false);
+        }}
+        intro="Create a free account to confirm your booking."
+      />
     </KeyboardAvoidingView>
   );
 }

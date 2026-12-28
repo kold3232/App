@@ -11,8 +11,13 @@ import { LEGAL_LAST_UPDATED, PRIVACY_SECTIONS, TERMS_SECTIONS } from '../../data
 import { useApp } from '../../context/AppContext';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction } from '../../utils/alert';
+import { useIsDesktop } from '../../lib/layout';
 
 export default function SettingsScreen() {
+  // On a computer the page fills the width in two columns, like the rest
+  // of the web app. Phones keep the single list.
+  const isDesktop = useIsDesktop();
+  const col = isDesktop ? styles.col : undefined;
   const { setMode, businessAccount, signOutBusiness, paymentAccount } = useApp();
   const navigation = useNavigation<any>();
   const [showTerms, setShowTerms] = useState(false);
@@ -52,6 +57,9 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
         <Text style={styles.title}>Settings</Text>
 
+        <View style={isDesktop ? styles.cols : undefined}>
+        <View style={col}>
+
         <View style={styles.accountCard}>
           <BusinessTile name={businessAccount?.name ?? 'RockServ'} color={colors.primary} size={52} />
           <View style={{ flex: 1 }}>
@@ -82,7 +90,9 @@ export default function SettingsScreen() {
           />
         </View>
 
-        <Text style={styles.groupLabel}>Legal</Text>
+        </View>
+        <View style={col}>
+        <Text style={[styles.groupLabel, isDesktop && { marginTop: 0 }]}>Legal</Text>
         <View style={styles.group}>
           <Row first icon="document-text-outline" label="Terms of Service" onPress={() => setShowTerms(true)} />
           <Row icon="lock-closed-outline" label="Privacy Policy" onPress={() => setShowPrivacy(true)} />
@@ -101,6 +111,8 @@ export default function SettingsScreen() {
 
         <Text style={styles.version}>RockServ · version {Constants.expoConfig?.version ?? ''}</Text>
         <DeleteAccountRow />
+        </View>
+        </View>
       </ScrollView>
 
       <LegalTextModal
@@ -122,6 +134,8 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  cols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
+  col: { flex: 1, minWidth: 0 },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 25, fontWeight: '800', color: colors.primary, letterSpacing: -0.2 },
   accountCard: {

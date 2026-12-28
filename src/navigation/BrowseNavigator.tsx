@@ -11,6 +11,7 @@ import CompanyListScreen from '../screens/customer/CompanyListScreen';
 import InstantBookScreen from '../screens/customer/InstantBookScreen';
 import RequestQuoteScreen from '../screens/customer/RequestQuoteScreen';
 import { colors } from '../theme';
+import { useIsDesktop } from '../lib/layout';
 import { HeaderBackButton } from './HeaderBackButton';
 import { BrowseStackParamList } from './types';
 
@@ -26,6 +27,9 @@ const brandStyles = StyleSheet.create({
 
 export default function BrowseNavigator() {
   const { categories, businessListings } = useApp();
+  // The sidebar already carries the logo on a computer, so the home screen
+  // drops its logo bar there.
+  const isDesktop = useIsDesktop();
 
   return (
     <Stack.Navigator
@@ -45,7 +49,7 @@ export default function BrowseNavigator() {
       <Stack.Screen
         name="CategoryList"
         component={CategoryListScreen}
-        options={{ headerTitle: () => <BrandTitle /> }}
+        options={{ headerTitle: () => <BrandTitle />, headerShown: !isDesktop }}
       />
       <Stack.Screen
         name="CategoryGroup"

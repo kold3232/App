@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsDesktop } from '../lib/layout';
 import { colors, radius, spacing } from '../theme';
 
 const WEEKDAY_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
@@ -60,8 +61,12 @@ export function Calendar({
     setViewMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1));
   }
 
+  // On a computer the month stays a compact picker; stretched across a wide
+  // card, square day cells became huge and the month looked empty.
+  const isDesktop = useIsDesktop();
+
   return (
-    <View>
+    <View style={isDesktop ? { width: '100%', maxWidth: 400 } : undefined}>
       <View style={styles.header}>
         <Pressable onPress={goPrevMonth} disabled={!canGoBack} hitSlop={8} style={[styles.navButton, !canGoBack && styles.navButtonDisabled]}>
           <Ionicons name="chevron-back" size={18} color={canGoBack ? colors.primary : colors.textFaint} />

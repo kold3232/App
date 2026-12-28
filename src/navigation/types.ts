@@ -15,11 +15,12 @@ export type BrowseStackParamList = {
 export type CustomerTabParamList = {
   Browse: undefined;
   MyRequests: { openRequestId?: string } | undefined;
+  Messages: { openRequestId?: string } | undefined;
   Profile: undefined;
 };
 
 export type CompanyTabParamList = {
-  Dashboard: undefined;
+  Dashboard: { openRequestId?: string } | undefined;
   Calendar: undefined;
   Earnings: undefined;
   MyListing: undefined;

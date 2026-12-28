@@ -7,7 +7,11 @@ import { ForgotPasswordLink } from '../../components/ForgotPasswordLink';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
-export default function CustomerSignUpScreen() {
+/**
+ * onCancel/intro are set when this opens as a sheet over the app (a guest
+ * sending their first request); without them it is the full sign-up screen.
+ */
+export default function CustomerSignUpScreen({ onCancel, intro }: { onCancel?: () => void; intro?: string } = {}) {
   const { signUpCustomer, signInCustomer, setMode, authEmail } = useApp();
   const addingRoleToExistingAccount = !!authEmail;
   const [mode, setFormMode] = useState<'signup' | 'login'>('signup');
@@ -74,7 +78,9 @@ export default function CustomerSignUpScreen() {
             {addingRoleToExistingAccount ? 'Add a customer profile' : mode === 'login' ? 'Log in' : 'Create your account'}
           </Text>
           <Text style={styles.subtitle}>
-            {addingRoleToExistingAccount
+            {intro && !addingRoleToExistingAccount && mode !== 'login'
+              ? intro
+              : addingRoleToExistingAccount
               ? `Add customer details to ${authEmail} so you can request services too.`
               : mode === 'login'
                 ? 'Log in to your existing account to continue.'
@@ -171,7 +177,7 @@ export default function CustomerSignUpScreen() {
         />
         {!addingRoleToExistingAccount && mode === 'login' && <ForgotPasswordLink email={email} />}
 
-        <Pressable onPress={() => setMode(null)} hitSlop={12} style={styles.cancel}>
+        <Pressable onPress={() => (onCancel ? onCancel() : setMode(null))} hitSlop={12} style={styles.cancel}>
           <Text style={styles.cancelText}>Cancel</Text>
         </Pressable>
       </ScrollView>

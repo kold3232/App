@@ -1,7 +1,8 @@
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, SectionLabel, Select } from '../../components/ui';
+import { SignUpSheet } from '../../components/SignUpSheet';
 import { Calendar } from '../../components/Calendar';
 import { useApp } from '../../context/AppContext';
 import { GIBRALTAR_AREAS } from '../../data/areas';
@@ -9,12 +10,14 @@ import { BrowseStackParamList } from '../../navigation/types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 import { blockedMessageFor } from '../../utils/contactFilter';
+import { useFormWidth } from '../../lib/layout';
 
 type Props = NativeStackScreenProps<BrowseStackParamList, 'RequestQuote'>;
 
 const TIME_OPTIONS = ['09:00', '11:30', '14:00', '16:30'];
 
 export default function RequestQuoteScreen({ route, navigation }: Props) {
+  const formWidth = useFormWidth();
   const { addRequest, categories, customerProfile, businessListings, requests } = useApp();
   const company = businessListings.find((c) => c.id === route.params.companyId);
 
@@ -36,8 +39,42 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
   const [preferredIsoDate, setPreferredIsoDate] = useState<string | null>(null);
   const [preferredTime, setPreferredTime] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Up to two more businesses in the same trade get the same request, so the
+  // customer is not left waiting on one reply.
+  const [extraIds, setExtraIds] = useState<string[]>([]);
+  // Guests browse freely and only make an account when they send something.
+  const [showSignUp, setShowSignUp] = useState(false);
+  const [pendingSubmit, setPendingSubmit] = useState(false);
+
+  useEffect(() => {
+    if (pendingSubmit && customerProfile) {
+      setPendingSubmit(false);
+      setShowSignUp(false);
+      handleSubmit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSubmit, customerProfile]);
 
   if (!company) return null;
+
+  const similar = businessListings
+    .filter(
+      (b) =>
+        b.id !== company.id &&
+        // Other businesses only: a second listing of the same business is
+        // not a second opinion.
+        b.businessId !== company.businessId &&
+        !b.id.startsWith('demo-') &&
+        b.categoryIds.some((id) => company.categoryIds.includes(id))
+    )
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    .slice(0, 4);
+
+  function toggleExtra(id: string) {
+    setExtraIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 2 ? prev : [...prev, id]
+    );
+  }
 
   const categoryName = categories.find((c) => c.id === company.categoryIds[0])?.name ?? '';
   const resolvedAddress = useSavedAddress && customerProfile?.address ? customerProfile.address : address.trim();
@@ -60,6 +97,11 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
   }
 
   async function handleSubmit() {
+    if (!customerProfile) {
+      setPendingSubmit(true);
+      setShowSignUp(true);
+      return;
+    }
     // The description opens the chat thread, so it carries the same rule as a
     // message — and the database rejects it either way. Catching it here
     // explains why instead of failing the whole request.
@@ -81,9 +123,12 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
       preferredFor = new Date(y, mo - 1, d, h, mi, 0, 0).toISOString();
     }
     setSubmitting(true);
-    const id = await addRequest({
-      companyId: company!.id,
-      companyName: company!.name,
+    const targets = [company!, ...similar.filter((b) => extraIds.includes(b.id))];
+    const ids: (string | null)[] = [];
+    for (const target of targets) {
+    ids.push(await addRequest({
+      companyId: target.id,
+      companyName: target.name,
       categoryName,
       type: 'quote',
       area: area ?? '',
@@ -99,8 +144,10 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
         phone: phone.trim(),
         address: resolvedAddress,
       },
-    });
+    }));
+    }
     setSubmitting(false);
+    const id = ids[0];
     if (!id) {
       notify('Could not send request', 'Something went wrong sending your request. Please try again.');
       return;
@@ -116,7 +163,7 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
     >
       <ScrollView
         style={styles.container}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        contentContainerStyle={[{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }, formWidth]}
       >
         <Text style={styles.title}>Request a quote</Text>
         <Text style={styles.subtitle}>Sending to {company.name}</Text>
@@ -267,8 +314,36 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
           )}
         </Card>
 
+        {similar.length > 0 && (
+          <Card style={{ marginTop: spacing.md }}>
+            <SectionLabel>Get more quotes (optional)</SectionLabel>
+            <Text style={styles.extraHint}>
+              Send the same request to up to 2 more {categoryName ? categoryName.toLowerCase() : 'businesses'} and pick
+              the best reply.
+            </Text>
+            <View style={styles.chipWrap}>
+              {similar.map((b) => (
+                <Chip key={b.id} label={b.name} selected={extraIds.includes(b.id)} onPress={() => toggleExtra(b.id)} />
+              ))}
+            </View>
+          </Card>
+        )}
+
         <View style={{ height: spacing.lg }} />
-        <Button title="Send request" onPress={handleSubmit} disabled={!canSubmit} loading={submitting} />
+        <Button
+          title={extraIds.length > 0 ? `Send to ${extraIds.length + 1} businesses` : 'Send request'}
+          onPress={handleSubmit}
+          disabled={!canSubmit}
+          loading={submitting}
+        />
+        <SignUpSheet
+          visible={showSignUp && !customerProfile}
+          onClose={() => {
+            setShowSignUp(false);
+            setPendingSubmit(false);
+          }}
+          intro="Create a free account to send your request. Your details are only shared with a business once you accept their quote."
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -276,6 +351,7 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
+  extraHint: { fontSize: 13, color: colors.textMuted, marginTop: 4, lineHeight: 18 },
   title: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
   subtitle: { fontSize: 13, color: colors.textMuted, marginTop: 4, marginBottom: spacing.md },
   reusingNote: {

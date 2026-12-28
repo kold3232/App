@@ -158,6 +158,7 @@ export function JobPaymentBar({
               title={busy ? 'Opening…' : `Pay ${money(depositDue)} deposit`}
               onPress={() => handlePay('deposit')}
               loading={busy}
+              variant="accent"
             />
           </>
         )}
@@ -178,6 +179,7 @@ export function JobPaymentBar({
               title={busy ? 'Opening…' : `Pay ${money(balanceDue)}`}
               onPress={() => handlePay('final')}
               loading={busy}
+              variant="accent"
             />
           </>
         )}

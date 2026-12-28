@@ -5,6 +5,28 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
+// Anything in an EXPO_PUBLIC_ variable is baked into the app and, on the
+// website, readable by anyone with "view source". The anon (publishable) key is
+// made for that. The service role / secret key bypasses every security rule in
+// the database, so if one is ever pasted here by mistake the app refuses to use
+// it rather than ship it.
+function isSecretKey(key?: string) {
+  if (!key) return false;
+  if (key.startsWith('sb_secret_')) return true;
+  try {
+    const payload = key.split('.')[1];
+    if (!payload) return false;
+    const json = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return json?.role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+if (isSecretKey(supabaseAnonKey)) {
+  throw new Error('EXPO_PUBLIC_SUPABASE_ANON_KEY holds a secret key. Use the anon/publishable key instead.');
+}
+
 export const isSupabaseConfigured = !!supabaseUrl && !!supabaseAnonKey;
 
 /**

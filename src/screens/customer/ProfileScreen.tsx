@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CustomerSignUpModal } from '../../components/CustomerSignUpModal';
+import { SignUpSheet } from '../../components/SignUpSheet';
 import { LegalTextModal } from '../../components/LegalTextModal';
 import { Button, Card, SectionLabel } from '../../components/ui';
 import { DeleteAccountRow } from '../../components/DeleteAccountRow';
@@ -10,12 +11,18 @@ import { useApp } from '../../context/AppContext';
 import { LEGAL_LAST_UPDATED, PRIVACY_SECTIONS, TERMS_SECTIONS } from '../../data/legalContent';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction } from '../../utils/alert';
+import { useIsDesktop } from '../../lib/layout';
 
 export default function ProfileScreen() {
+  // Two columns on a computer so the page fills the width like the rest of
+  // the web app. Phones keep the single list.
+  const isDesktop = useIsDesktop();
+  const col = isDesktop ? styles.col : undefined;
   const { setMode, customerProfile, signOutCustomer } = useApp();
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const [showSignUp, setShowSignUp] = useState(false);
+  const [showGuestSignUp, setShowGuestSignUp] = useState(false);
 
   function handleSwitchToBusiness() {
     confirmAction(
@@ -32,8 +39,11 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={{ padding: spacing.lg }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
         <Text style={styles.title}>Profile</Text>
+
+        <View style={isDesktop ? styles.cols : undefined}>
+        <View style={col}>
 
         <Card style={{ marginTop: spacing.lg }}>
           <View style={styles.row}>
@@ -60,10 +70,10 @@ export default function ProfileScreen() {
               ) : (
                 <>
                   <Text style={styles.text}>
-                    Save your name, email, phone and address so requesting a service is faster.
+                    You're browsing as a guest. Create an account or log in to send requests and chat with businesses.
                   </Text>
                   <View style={{ marginTop: spacing.sm }}>
-                    <Button title="Create account" onPress={() => setShowSignUp(true)} />
+                    <Button title="Create account or log in" onPress={() => setShowGuestSignUp(true)} />
                   </View>
                 </>
               )}
@@ -83,7 +93,9 @@ export default function ProfileScreen() {
           </View>
         </Card>
 
-        <Card style={{ marginTop: spacing.md }}>
+        </View>
+        <View style={col}>
+        <Card style={{ marginTop: isDesktop ? spacing.lg : spacing.md }}>
           <Pressable style={styles.legalRow} onPress={() => setShowTerms(true)}>
             <Text style={styles.legalText}>Terms of Service</Text>
             <Ionicons name="chevron-forward" size={16} color={colors.textFaint} />
@@ -101,9 +113,12 @@ export default function ProfileScreen() {
           <Button title="Back to start" onPress={() => setMode(null)} variant="secondary" />
         </View>
         <DeleteAccountRow />
-      </View>
+        </View>
+        </View>
+      </ScrollView>
 
       <CustomerSignUpModal visible={showSignUp} onClose={() => setShowSignUp(false)} />
+      <SignUpSheet visible={showGuestSignUp && !customerProfile} onClose={() => setShowGuestSignUp(false)} />
 
       <LegalTextModal
         visible={showTerms}
@@ -124,6 +139,8 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  cols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg },
+  col: { flex: 1, minWidth: 0 },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 25, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
   row: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },

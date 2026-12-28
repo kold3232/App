@@ -1,9 +1,12 @@
-import { useFocusEffect } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useState } from 'react';
-import { FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
+import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
+import { JobReport } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
@@ -20,7 +23,18 @@ export default function AdminQueueScreen() {
     refreshAdminListings,
     approveListing,
     rejectListing,
+    requests,
+    refreshRequests,
+    fetchOpenReports,
+    resolveReport,
+    setVettingWaived,
   } = useApp();
+  const [reports, setReports] = useState<JobReport[]>([]);
+  const [reportNote, setReportNote] = useState<Record<string, string>>({});
+  const loadReports = useCallback(() => {
+    void fetchOpenReports().then(setReports);
+  }, [fetchOpenReports]);
+  const navigation = useNavigation<any>();
   const [rejectingListingId, setRejectingListingId] = useState<string | null>(null);
   const [listingReason, setListingReason] = useState('');
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -32,7 +46,9 @@ export default function AdminQueueScreen() {
     useCallback(() => {
       refreshEmployeeAccessRequests();
       refreshAdminListings();
-    }, [refreshEmployeeAccessRequests, refreshAdminListings])
+      refreshRequests();
+      loadReports();
+    }, [refreshEmployeeAccessRequests, refreshAdminListings, refreshRequests, loadReports])
   );
 
   const pending = adminBusinesses.filter((b) => b.applicationStatus === 'pending');
@@ -45,6 +61,25 @@ export default function AdminQueueScreen() {
   const pendingListings = adminListings.filter(
     (l) => l.listingStatus === 'pending' && approvedBusinessIds.has(l.businessId)
   );
+
+  // Everything that needs a person, in one glance. The tiles below jump to
+  // where each thing is handled; the first three are handled on this page.
+  const docsToCheck = adminBusinesses.filter((b) => b.verificationStatus === 'pending').length;
+  const complaints = adminBusinesses.reduce((sum, b) => sum + b.flags.length, 0);
+  const twoDaysAgo = Date.now() - 48 * 3600 * 1000;
+  const unanswered = requests.filter(
+    (r) => r.status === 'pending' && !r.firstBusinessReplyAt && new Date(r.createdAt).getTime() < twoDaysAgo
+  ).length;
+  const tiles: { label: string; count: number; icon: keyof typeof Ionicons.glyphMap; go?: () => void }[] = [
+    { label: 'New businesses', count: pending.length, icon: 'business-outline' },
+    { label: 'New listings', count: pendingListings.length, icon: 'pricetag-outline' },
+    { label: 'Staff requests', count: pendingSeatRequests.length, icon: 'people-outline' },
+    { label: 'Documents to check', count: docsToCheck, icon: 'document-text-outline', go: () => navigation.navigate('Businesses') },
+    { label: 'Customer reports', count: reports.length, icon: 'alert-circle-outline' },
+    { label: 'Complaints', count: complaints, icon: 'flag-outline', go: () => navigation.navigate('Businesses') },
+    { label: 'Unanswered 2+ days', count: unanswered, icon: 'time-outline', go: () => navigation.navigate('Cases') },
+  ];
+  const totalOpen = tiles.reduce((sum, t) => sum + t.count, 0);
 
   async function handleListingDecision(id: string, name: string, approve: boolean) {
     if (!approve && !listingReason.trim()) {
@@ -85,6 +120,33 @@ export default function AdminQueueScreen() {
     notify('Approved', `${name} is now live on RockServ.`);
   }
 
+  /** For a trusted business without the usual papers: record the waiver, then approve. */
+  async function handleApproveTrusted(id: string, name: string) {
+    const { error } = await setVettingWaived(id, true);
+    if (error) {
+      notify('Could not save', error);
+      return;
+    }
+    handleApprove(id, name);
+  }
+
+  async function handleReport(report: JobReport, action: 'uphold' | 'resolve' | 'flag' | 'dismiss') {
+    const { error, strikes, suspended } = await resolveReport(report.id, action, reportNote[report.id]);
+    if (error) {
+      notify('Could not save', error);
+      return;
+    }
+    setReports((prev) => prev.filter((r) => r.id !== report.id));
+    notify(
+      'Done',
+      action === 'uphold'
+        ? `Customer refunded. ${report.companyName ?? 'The business'} now has ${strikes ?? 1} strike${strikes === 1 ? '' : 's'}${suspended ? ' and is suspended' : ''}.`
+        : action === 'flag'
+        ? 'Logged as a complaint on the business. The customer has been told.'
+        : 'The customer has been told.'
+    );
+  }
+
   function handleRejectConfirm(id: string, name: string) {
     if (!reason.trim()) return;
     rejectAdminApplication(id, reason.trim());
@@ -101,7 +163,83 @@ export default function AdminQueueScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={styles.title}>Application queue</Text>
+            <Text style={styles.title}>Needs attention</Text>
+            <Text style={styles.subtitle}>
+              {totalOpen === 0 ? 'All clear. Nothing is waiting on you.' : `${totalOpen} thing${totalOpen === 1 ? '' : 's'} waiting on you`}
+            </Text>
+            <View style={styles.tiles}>
+              {tiles.map((t) => (
+                <Pressable
+                  key={t.label}
+                  onPress={t.go}
+                  disabled={!t.go}
+                  style={[styles.tile, t.count > 0 && styles.tileHot]}
+                >
+                  <Ionicons name={t.icon} size={18} color={t.count > 0 ? colors.info : colors.textFaint} />
+                  <Text style={[styles.tileCount, t.count === 0 && { color: colors.textFaint }]}>{t.count}</Text>
+                  <Text style={styles.tileLabel} numberOfLines={1}>{t.label}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {reports.length > 0 && (
+              <View style={styles.seatSection}>
+                <SectionLabel>Customer reports</SectionLabel>
+                {reports.map((report) => (
+                  <Card key={report.id} style={{ marginTop: spacing.sm }}>
+                    <View style={styles.reportHead}>
+                      <Ionicons
+                        name={report.kind === 'no_show' ? 'person-remove-outline' : 'alert-circle-outline'}
+                        size={18}
+                        color={colors.danger}
+                      />
+                      <Text style={styles.businessName}>
+                        {report.kind === 'no_show' ? "Business didn't show up" : report.reason || 'Problem reported'}
+                      </Text>
+                    </View>
+                    <Text style={styles.contact}>
+                      Case #{report.caseNumber} · {report.companyName} · reported by {report.customerName}
+                      {report.jobValue != null ? ` · £${Number(report.jobValue).toFixed(2)}` : ''}
+                    </Text>
+                    {report.details ? <Text style={styles.seatRequestNote}>“{report.details}”</Text> : null}
+                    <Text style={styles.submitted}>{new Date(report.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={reportNote[report.id] ?? ''}
+                      onChangeText={(t) => setReportNote((n) => ({ ...n, [report.id]: t }))}
+                      placeholder="Note back to the customer (optional)"
+                      placeholderTextColor={colors.textFaint}
+                      selectionColor={colors.primary}
+                    />
+                    <View style={styles.actions}>
+                      {report.kind === 'no_show' ? (
+                        <>
+                          <View style={{ flex: 1.4 }}>
+                            <Button title="Confirm: refund + strike" variant="danger" onPress={() => handleReport(report, 'uphold')} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button title="Dismiss" variant="secondary" onPress={() => handleReport(report, 'dismiss')} />
+                          </View>
+                        </>
+                      ) : (
+                        <>
+                          <View style={{ flex: 1 }}>
+                            <Button title="Sorted" onPress={() => handleReport(report, 'resolve')} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button title="Log complaint" variant="outline" onPress={() => handleReport(report, 'flag')} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button title="Dismiss" variant="secondary" onPress={() => handleReport(report, 'dismiss')} />
+                          </View>
+                        </>
+                      )}
+                    </View>
+                  </Card>
+                ))}
+              </View>
+            )}
+
+            <Text style={[styles.title, { fontSize: 18, marginTop: spacing.lg }]}>Application queue</Text>
             <Text style={styles.subtitle}>
               {pending.length} application{pending.length === 1 ? '' : 's'} pending
               {pendingSeatRequests.length > 0
@@ -155,11 +293,16 @@ export default function AdminQueueScreen() {
                         ) : (
                           <>
                             <View style={{ flex: 1 }}>
-                              <Button
-                                title="Approve"
-                                variant="accent"
-                                onPress={() => handleListingDecision(listing.id, listing.name, true)}
-                              />
+                              {(() => {
+                                const cert = listingCertificateCheck(owner, listing.categoryIds, categories);
+                                return (
+                                  <Button
+                                    title={cert.ok ? 'Approve' : 'Approve anyway'}
+                                    variant={cert.ok ? 'accent' : 'outline'}
+                                    onPress={() => handleListingDecision(listing.id, listing.name, true)}
+                                  />
+                                );
+                              })()}
                             </View>
                             <View style={{ flex: 1 }}>
                               <Button title="Reject" variant="danger" onPress={() => setRejectingListingId(listing.id)} />
@@ -229,9 +372,44 @@ export default function AdminQueueScreen() {
               <Text style={styles.meta}>{categoryNames(item.categoryIds)}</Text>
               <Text style={styles.submitted}>Submitted {new Date(item.submittedAt).toLocaleDateString()}</Text>
               <Text style={styles.contact}>{item.contactEmail} · {item.contactPhone}</Text>
-              <Text style={styles.docNote}>
-                Document verification isn't wired up yet — review based on this profile for now.
-              </Text>
+              {(() => {
+                const { checks, ready, waived } = vettingChecks(item, categories);
+                return (
+                  <View style={styles.checkBox}>
+                    {checks.map((c) => (
+                      <View key={c.key} style={styles.checkRow}>
+                        <Text style={[styles.checkIcon, { color: c.ok ? colors.success : colors.danger }]}>{c.ok ? '✓' : '✕'}</Text>
+                        <Text style={styles.checkLabel}>{c.label}</Text>
+                        <Text style={styles.checkDetail}>{c.detail}</Text>
+                      </View>
+                    ))}
+                    {/* Certificates are per listing: one missing certificate
+                        holds back that listing only. */}
+                    {adminListings
+                      .filter((l) => l.businessId === item.id)
+                      .map((l) => ({ l, cert: listingCertificateCheck(item, l.categoryIds, categories) }))
+                      .filter(({ cert }) => cert.needed)
+                      .map(({ l, cert }) => (
+                        <View key={l.id} style={styles.checkRow}>
+                          <Text style={[styles.checkIcon, { color: cert.ok ? colors.success : colors.danger }]}>{cert.ok ? '✓' : '✕'}</Text>
+                          <Text style={styles.checkLabel}>{l.name || 'Listing'}: {cert.label}</Text>
+                          <Text style={styles.checkDetail}>
+                            {cert.detail}
+                            {cert.ok ? '' : ' · this listing waits, the others go live'}
+                          </Text>
+                        </View>
+                      ))}
+                    <Pressable
+                      onPress={() => navigation.navigate('Businesses', { screen: 'BusinessDetail', params: { businessId: item.id } })}
+                      hitSlop={6}
+                    >
+                      <Text style={styles.checkLink}>
+                        {waived ? 'Checks waived · ' : ready ? '' : 'Check documents · '}Open business →
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })()}
 
               {isRejecting ? (
                 <View style={styles.rejectBox}>
@@ -255,14 +433,29 @@ export default function AdminQueueScreen() {
                   </View>
                 </View>
               ) : (
-                <View style={styles.actions}>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Approve" onPress={() => handleApprove(item.id, item.businessName)} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Reject" variant="danger" onPress={() => setRejectingId(item.id)} />
-                  </View>
-                </View>
+                (() => {
+                  // Approve only once the checks pass, or with Kylan's override
+                  // for a trusted business (recorded on the business).
+                  const { ready } = vettingChecks(item, categories);
+                  return (
+                    <View style={styles.actions}>
+                      <View style={{ flex: 1.3 }}>
+                        {ready ? (
+                          <Button title="Approve" onPress={() => handleApprove(item.id, item.businessName)} />
+                        ) : (
+                          <Button
+                            title="Approve anyway (trusted)"
+                            variant="outline"
+                            onPress={() => handleApproveTrusted(item.id, item.businessName)}
+                          />
+                        )}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Button title="Reject" variant="danger" onPress={() => setRejectingId(item.id)} />
+                      </View>
+                    </View>
+                  );
+                })()
               )}
             </Card>
           );
@@ -273,6 +466,27 @@ export default function AdminQueueScreen() {
 }
 
 const styles = StyleSheet.create({
+  reportHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  checkBox: { backgroundColor: colors.surfaceAlt, borderRadius: radius.md, padding: spacing.sm + 2, marginTop: spacing.sm, gap: 5 },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  checkIcon: { fontSize: 14, fontWeight: '800', width: 16 },
+  checkLabel: { fontSize: 13, color: colors.text, fontWeight: '600' },
+  checkDetail: { fontSize: 12, color: colors.textMuted },
+  checkLink: { fontSize: 12.5, color: colors.primary, fontWeight: '700', marginTop: 4 },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md },
+  tile: {
+    flexGrow: 1,
+    flexBasis: 150,
+    minWidth: 140,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  tileHot: { borderColor: '#BFD3F8', backgroundColor: '#F5F8FF' },
+  tileCount: { fontSize: 24, fontWeight: '800', color: colors.text, marginTop: 6 },
+  tileLabel: { fontSize: 12.5, color: colors.textMuted, fontWeight: '600', marginTop: 2 },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   list: { padding: spacing.lg, paddingBottom: spacing.xl * 2, flexGrow: 1 },
   header: { marginBottom: spacing.md },

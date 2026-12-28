@@ -3,6 +3,8 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import { FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BusinessCard } from '../../components/BusinessCard';
+import { RowScroller } from '../../components/RowScroller';
+import { gridCardWidth, useGridColumns, useIsDesktop } from '../../lib/layout';
 import { EmptyState } from '../../components/ui';
 import { CATEGORY_GROUPS } from '../../data/categoryGroups';
 import { useApp } from '../../context/AppContext';
@@ -37,6 +39,8 @@ function FilterBubble({
 }
 
 export default function CategoryGroupScreen({ route, navigation }: Props) {
+  const isDesktop = useIsDesktop();
+  const columns = useGridColumns();
   const { categories, businessListings } = useApp();
   const group = CATEGORY_GROUPS.find((g) => g.id === route.params.groupId);
   const groupCategories = categories.filter((c) => c.groupId === route.params.groupId);
@@ -66,11 +70,7 @@ export default function CategoryGroupScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.filterBar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterBarContent}
-        >
+        <RowScroller contentContainerStyle={styles.filterBarContent}>
           <FilterBubble label="All" selected={selectedIds.length === 0} onPress={() => setSelectedIds([])} />
           {liveCategories.map((category) => (
             <FilterBubble
@@ -81,12 +81,17 @@ export default function CategoryGroupScreen({ route, navigation }: Props) {
               onPress={() => toggleCategory(category.id)}
             />
           ))}
-        </ScrollView>
+        </RowScroller>
       </View>
 
       <FlatList
         data={companies}
         keyExtractor={(item) => item.id}
+        // Two cards a row on a computer, one on a phone. The key forces a
+        // fresh list when the window crosses over, which FlatList requires.
+        key={`cols-${columns}`}
+        numColumns={columns}
+        columnWrapperStyle={isDesktop ? { gap: spacing.md } : undefined}
         contentContainerStyle={styles.list}
         ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
         ListHeaderComponent={
@@ -126,11 +131,13 @@ export default function CategoryGroupScreen({ route, navigation }: Props) {
           ) : null
         }
         renderItem={({ item }) => (
+          <View style={isDesktop ? { flex: 1, maxWidth: gridCardWidth(columns) as any } : undefined}>
           <BusinessCard
             company={item}
             tradeName={liveCategories.find((c) => item.categoryIds.includes(c.id))?.name}
             onPress={() => navigation.navigate('CompanyDetail', { companyId: item.id })}
           />
+          </View>
         )}
       />
     </View>

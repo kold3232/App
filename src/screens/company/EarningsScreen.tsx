@@ -3,10 +3,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Card, EmptyState } from '../../components/ui';
+import { CommissionCard } from '../../components/CommissionCard';
 import { PaymentSetupBanner, usePaymentSetupGate } from '../../components/PaymentSetupGate';
 import { Screen } from '../../components/Screen';
-import { useApp } from '../../context/AppContext';
-import { JobPayment, ServiceRequest } from '../../types';
+import { COMMISSION_FREE_AT_LAUNCH, useApp } from '../../context/AppContext';
+import { CommissionSummary, JobPayment, ServiceRequest } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
@@ -36,7 +37,20 @@ const STATE = {
  * from the payments themselves.
  */
 export default function EarningsScreen() {
-  const { requests: allRequests, myListingIds, refreshRequests, fetchPaymentsFor, openPayoutsDashboard } = useApp();
+  const {
+    requests: allRequests,
+    myListingIds,
+    refreshRequests,
+    fetchPaymentsFor,
+    openPayoutsDashboard,
+    fetchCommissionSummary,
+  } = useApp();
+  const [commission, setCommission] = useState<CommissionSummary | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      void fetchCommissionSummary().then(setCommission);
+    }, [fetchCommissionSummary])
+  );
   const { locked } = usePaymentSetupGate();
   const [payments, setPayments] = useState<Map<string, JobPayment[]>>(new Map());
   const [refreshing, setRefreshing] = useState(false);
@@ -104,7 +118,9 @@ export default function EarningsScreen() {
         } else if (request.depositAmount && !depositPaid) {
           // A deposit asked for and not yet paid. The job is on hold, so this
           // is money waiting on the customer rather than on the work.
-          const commissionShare = Math.round(request.depositAmount * 0.05 * 100) / 100;
+          // The deposit carries at most 5%, or your own rate if that is lower.
+          const depositRate = COMMISSION_FREE_AT_LAUNCH ? 0 : Math.min(commission?.rate ?? 0.05, 0.05);
+          const commissionShare = Math.round(request.depositAmount * depositRate * 100) / 100;
           awaiting = Math.max(0, Math.round((request.depositAmount - commissionShare) * 100) / 100);
           state = 'awaiting';
         } else if (depositPaid) {
@@ -119,7 +135,7 @@ export default function EarningsScreen() {
         if ((b.awaiting > 0 ? 1 : 0) !== (a.awaiting > 0 ? 1 : 0)) return b.awaiting > 0 ? 1 : -1;
         return new Date(b.request.createdAt).getTime() - new Date(a.request.createdAt).getTime();
       });
-  }, [myJobs, payments]);
+  }, [myJobs, payments, commission]);
 
   const totals = useMemo(
     () =>
@@ -194,6 +210,8 @@ export default function EarningsScreen() {
                 <Ionicons name="open-outline" size={16} color={colors.textFaint} />
               </Pressable>
             )}
+
+            {commission && <CommissionCard summary={commission} />}
           </View>
         }
         ListEmptyComponent={

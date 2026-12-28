@@ -13,9 +13,11 @@ import {
   View,
 } from 'react-native';
 import { Calendar } from '../../components/Calendar';
+import { MonthPlanner, PlannerEvent } from '../../components/MonthPlanner';
 import { Button, Card, Chip, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
+import { useIsDesktop } from '../../lib/layout';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 import { openInMaps } from '../../utils/maps';
@@ -65,6 +67,7 @@ export default function CalendarScreen() {
   const [hours, setHours] = useState(2);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const isDesktop = useIsDesktop();
 
   useFocusEffect(
     useCallback(() => {
@@ -100,6 +103,30 @@ export default function CalendarScreen() {
     scheduledJobs.forEach((r) => days.add(isoDay(r.scheduledFor!)));
     calendarEntries.forEach((e) => days.add(isoDay(e.startsAt)));
     return days;
+  }, [scheduledJobs, calendarEntries]);
+
+  // Everything in the diary, for the computer month planner.
+  const plannerEvents: PlannerEvent[] = useMemo(() => {
+    const events: PlannerEvent[] = [];
+    scheduledJobs.forEach((r) =>
+      events.push({
+        id: `job-${r.id}`,
+        day: isoDay(r.scheduledFor!),
+        time: timeLabel(r.scheduledFor!),
+        title: r.contact?.name ?? r.customerName,
+        kind: 'job',
+      })
+    );
+    calendarEntries.forEach((e) =>
+      events.push({
+        id: `own-${e.id}`,
+        day: isoDay(e.startsAt),
+        time: timeLabel(e.startsAt),
+        title: e.title || 'Busy',
+        kind: 'private',
+      })
+    );
+    return events;
   }, [scheduledJobs, calendarEntries]);
 
   const dayItems: DayItem[] = useMemo(() => {
@@ -173,26 +200,8 @@ export default function CalendarScreen() {
     month: 'long',
   });
 
-  return (
-    <Screen style={styles.container}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handlePullToRefresh} tintColor={colors.primary} />
-        }
-      >
-        <Text style={styles.title}>Calendar</Text>
-        <Text style={styles.subtitle}>
-          Your whole diary. RockServ jobs land here once you schedule them; anything else you add is yours alone —
-          RockServ can see that you're busy, never who for.
-        </Text>
-
-        <Card style={{ marginTop: spacing.md }}>
-          <Calendar selectedDate={selectedDay} onSelectDate={setSelectedDay} markedDates={markedDays} allowPast />
-        </Card>
-
+  const dayPanel = (
+    <>
         <View style={styles.dayHeader}>
           <Text style={styles.dayTitle}>{dayLabel}</Text>
           {!adding && (
@@ -315,6 +324,41 @@ export default function CalendarScreen() {
             ))}
           </View>
         )}
+    </>
+  );
+
+  return (
+    <Screen style={styles.container}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handlePullToRefresh} tintColor={colors.primary} />
+        }
+      >
+        <Text style={styles.title}>Calendar</Text>
+        <Text style={styles.subtitle}>
+          Your whole diary. RockServ jobs land here once you schedule them; anything else you add is yours alone —
+          RockServ can see that you're busy, never who for.
+        </Text>
+
+        {!isDesktop && (
+          <Card style={{ marginTop: spacing.md }}>
+            <Calendar selectedDate={selectedDay} onSelectDate={setSelectedDay} markedDates={markedDays} allowPast />
+          </Card>
+        )}
+
+        {isDesktop ? (
+          <View style={styles.desktopRow}>
+            <View style={styles.desktopMain}>
+              <MonthPlanner events={plannerEvents} selectedDate={selectedDay} onSelectDate={setSelectedDay} />
+            </View>
+            <View style={styles.desktopSide}>{dayPanel}</View>
+          </View>
+        ) : (
+          dayPanel
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
     </Screen>
@@ -370,4 +414,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   unscheduled: { marginTop: spacing.xl },
+  desktopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.lg, marginTop: spacing.lg },
+  desktopMain: { flex: 1, minWidth: 0 },
+  desktopSide: { width: 310, marginTop: -spacing.lg },
 });
