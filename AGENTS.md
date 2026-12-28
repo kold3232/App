@@ -27,3 +27,16 @@ Check it before pushing, if there is a Postgres to hand:
 
 `supabase/functions/` also goes live on merge. If a function must be callable
 without a RockServ login, it needs an entry in `supabase/config.toml`.
+
+# Changing the website
+
+This repository holds the only copy of the app. The same `src/` makes the
+iPhone app and the web app.
+
+- The marketing pages are in `marketing/`. `website/` is something else; leave it.
+- `node scripts/build-site.js` builds the whole site into `web-build/`. Netlify
+  runs the same command.
+- Do not add scripts to `package.json`, or edit `app.json`, `eas.json` or
+  `.gitignore`, for the website's sake. That changes the iPhone app's build
+  number, and updates stop reaching phones until a new App Store release.
+- `web-hosting/public.env` is public. Only `pk_` and publishable keys go in it.

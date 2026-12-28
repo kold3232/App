@@ -55,6 +55,19 @@ jobs:
       - name: Build the iPhone bundle
         run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/bundle"
 
+  website:
+    name: Website
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/build-site.js
+
   functions:
     name: Server functions
     runs-on: ubuntu-latest

@@ -1,0 +1,9 @@
+# Netlify builds the RockServ website from this repository: the marketing pages
+# in marketing/ with the web app at /app. Only the branch chosen in Netlify
+# (Site configuration > Build & deploy > Branches) goes live.
+[build]
+  command = "node scripts/build-site.js"
+  publish = "web-build"
+
+[build.environment]
+  NODE_VERSION = "22"
