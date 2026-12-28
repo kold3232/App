@@ -4,12 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
 const [cli, ...cliArgs] = (process.env.SUPABASE_CLI ?? 'supabase').split(' ');
-const read = (where) => {
-  const out = execFileSync(cli, [...cliArgs, 'db', 'query', '--output-format', 'json', '--agent', 'no', '--read-only', `--remote${where ? `=${where}` : ''}`, '--file', '.github/scripts/structure.sql'], {
+const query = (where, file) => {
+  const out = execFileSync(cli, [...cliArgs, 'db', 'query', '--output-format', 'json', '--agent', 'no', '--read-only', `--remote${where ? `=${where}` : ''}`, '--file', `.github/scripts/${file}`], {
     encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'inherit'],
   });
   // A plain list, as long as the tool is not told an AI is running it.
-  const rows = JSON.parse(out);
+  return JSON.parse(out);
+};
+const read = (where) => {
+  const rows = query(where, 'structure.sql');
   if (rows.length < 100) throw new Error(`Only ${rows.length} things came back. That is not the whole database.`);
   return new Map(rows.map((r) => [`${r.kind}: ${r.name}`, (r.definition ?? '').replace(/\s+/g, ' ')]));
 };
@@ -41,6 +44,12 @@ section('Different', different, ([k, v]) => {
   const [repo, now] = around(v, live.get(k));
   return [`- ${k}`, `    repository: ${repo}`, `    live:       ${now}`];
 });
+// In full, so they can be copied into a migration exactly as they are.
+const onlyLive = [...extra, ...different].map(([k]) => k).filter((k) => k.startsWith('function: ')).map((k) => k.slice(10));
+if (onlyLive.length) {
+  const source = query(process.env.LIVE ?? '', 'function-source.sql').filter((f) => onlyLive.includes(f.name));
+  section('Full source of the functions on live that are extra or different', source, (f) => [safe(f.definition), '']);
+}
 const total = missing.length + extra.length + different.length;
 lines.push('', total ? `${total} differences.` : 'They match.');
 console.log(lines.join('\n'));
