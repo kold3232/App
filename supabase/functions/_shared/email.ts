@@ -7,7 +7,12 @@
 // Optional: APP_URL (defaults to the live web app).
 // Without RESEND_API_KEY this does nothing, so nothing breaks before it is set up.
 
-export async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
+export async function sendEmail(
+  to: string,
+  subject: string,
+  text: string,
+  why = 'You are getting this because you use RockServ in a browser, where app notifications are not available.'
+): Promise<boolean> {
   const key = Deno.env.get('RESEND_API_KEY');
   const from = Deno.env.get('EMAIL_FROM');
   if (!key || !from || !to) return false;
@@ -20,7 +25,7 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
         from,
         to: [to],
         subject,
-        text: `${text}\n\nOpen RockServ: ${appUrl}\n\nYou are getting this because you use RockServ in a browser, where app notifications are not available.`,
+        text: `${text}\n\nOpen RockServ: ${appUrl}\n\n${why}`,
       }),
     });
     return response.ok;

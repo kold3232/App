@@ -5,7 +5,6 @@ import { useApp } from '../context/AppContext';
 import { ChatMessageSender, JobPayment, ServiceRequest } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { confirmAction, notify } from '../utils/alert';
-import { MIN_CARD_PAYMENT, maxDeposit, tooSmallToCharge } from '../utils/money';
 import { Button } from './ui';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
@@ -33,7 +32,6 @@ export function JobPaymentBar({
   const {
     fetchJobPayments,
     payForJob,
-    requestDeposit,
     cancelDepositRequest,
     refundJobPayment,
     paymentAccount,
@@ -41,16 +39,15 @@ export function JobPaymentBar({
 
   const [payments, setPayments] = useState<JobPayment[]>([]);
   const [busy, setBusy] = useState(false);
-  const [showDepositForm, setShowDepositForm] = useState(false);
-  const [depositInput, setDepositInput] = useState('');
 
   const load = useCallback(async () => {
     setPayments(await fetchJobPayments(request.id));
   }, [fetchJobPayments, request.id]);
 
+  // Again when a deposit lands, which happens on the server.
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, request.depositPaidAt]);
 
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
@@ -58,7 +55,6 @@ export function JobPaymentBar({
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
-  const depositLimit = maxDeposit(request.quotedAmount ?? 0);
   const balanceDue = request.jobValue ? Math.max(0, request.jobValue - (paidDeposit?.amount ?? 0)) : 0;
 
   async function handlePay(kind: 'deposit' | 'final') {
@@ -77,31 +73,6 @@ export function JobPaymentBar({
         ? 'Your deposit has been sent. It comes off the final bill.'
         : 'Thanks — the job is paid in full.'
     );
-  }
-
-  async function handleRequestDeposit() {
-    const amount = parseFloat(depositInput.replace(/[£,\s]/g, ''));
-    if (!amount || amount <= 0) {
-      notify('Enter an amount', 'Type how much deposit you need before the job starts.');
-      return;
-    }
-    if (amount < MIN_CARD_PAYMENT) {
-      notify('Too small to charge', tooSmallToCharge('a deposit'));
-      return;
-    }
-    if (amount > depositLimit) {
-      notify('Too much for a deposit', `You can ask for up to 25% of the quote, so ${money(depositLimit)} on this job.`);
-      return;
-    }
-    setBusy(true);
-    const { error } = await requestDeposit(request.id, amount);
-    setBusy(false);
-    if (error) {
-      notify('Could not request that', error);
-      return;
-    }
-    setShowDepositForm(false);
-    setDepositInput('');
   }
 
   function handleRefund(payment: JobPayment) {
@@ -246,35 +217,6 @@ export function JobPaymentBar({
             <Text style={styles.refundLink}>Cancel</Text>
           </Pressable>
         </View>
-      )}
-
-      {!paidDeposit && depositDue === 0 && depositLimit > 0 && request.quoteAccepted && request.status !== 'completed' && (
-        showDepositForm ? (
-          <View>
-            <TextInput
-              style={styles.input}
-              value={depositInput}
-              onChangeText={setDepositInput}
-              placeholder={`Deposit, up to ${money(depositLimit)}`}
-              placeholderTextColor={colors.textFaint}
-              selectionColor={colors.primary}
-              keyboardType="decimal-pad"
-            />
-            <View style={styles.formActions}>
-              <View style={{ flex: 1 }}>
-                <Button title="Ask for it" onPress={handleRequestDeposit} loading={busy} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Cancel" variant="secondary" onPress={() => setShowDepositForm(false)} />
-              </View>
-            </View>
-          </View>
-        ) : (
-          <Pressable style={styles.toggle} onPress={() => setShowDepositForm(true)}>
-            <Ionicons name="shield-outline" size={16} color={colors.primary} />
-            <Text style={styles.toggleText}>Ask for a deposit</Text>
-          </Pressable>
-        )
       )}
 
       {request.status === 'completed' && !paidFinal && (

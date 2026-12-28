@@ -2,10 +2,9 @@
 //
 // The rule, which the customer is shown before they confirm:
 //   - Nothing paid yet: cancelled, nothing else happens.
-//   - Deposit paid, and the job is more than 24 hours away or has no time yet:
-//     cancelled, and the deposit is refunded in full.
-//   - Deposit paid, and the job is less than 24 hours away: cancelled, and the
-//     business keeps the deposit.
+//   - Before the booked time, however late: everything paid goes back.
+//   - After it, work counts as started, so it goes through support instead.
+//     A job with no booked time has not started.
 //
 // A cancelled job is saved as 'declined' with cancelled_by = 'customer', so
 // every screen already treats it as closed. Money goes back first: if anything
@@ -14,8 +13,6 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
 import { notifyUser } from '../_shared/notify.ts';
 import { closeOpenPayments, giveBack, paymentsOn } from '../_shared/refunds.ts';
-
-const FREE_CANCEL_HOURS = 24;
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -57,21 +54,31 @@ Deno.serve(async (req) => {
       );
     }
 
-    const late =
-      !!request.scheduled_for && Date.parse(request.scheduled_for) - Date.now() < FREE_CANCEL_HOURS * 3600 * 1000;
+    if (request.scheduled_for && Date.parse(request.scheduled_for) <= Date.now()) {
+      return json(
+        { error: 'The booked time has passed. To cancel now, email support@rockserv.gi with your name, the business and the job.' },
+        409
+      );
+    }
 
     const payments = await paymentsOn(admin, requestId);
     if (!(await closeOpenPayments(payments))) {
       return json({ error: 'A payment is going through right now. Wait a minute, then try again.' }, 409);
     }
     const paid = payments.filter((p) => p.status === 'paid');
-    // Only a deposit can be kept. Anything else paid before the work is done
-    // goes back however late it is.
-    const kept = late ? paid.filter((p) => p.kind === 'deposit') : [];
-    // Refunded on an earlier try that then failed still counts as refunded.
-    const before = payments.filter((p) => p.status === 'refunded').reduce((sum, p) => sum + Number(p.amount), 0);
-    const refunded = before + (await giveBack(admin, paid.filter((p) => !kept.includes(p))));
-    const keptDeposit = kept.reduce((sum, p) => sum + Number(p.amount), 0);
+    // Refunded on an earlier try that then failed still counts as refunded. A
+    // deposit on a quote that was replaced does not: they were told at the time.
+    const { data: replaced, error: replacedError } = await admin
+      .from('quote_acceptances')
+      .select('id')
+      .eq('request_id', requestId)
+      .eq('status', 'replaced');
+    if (replacedError) throw replacedError;
+    const old = new Set((replaced ?? []).map((a: { id: string }) => a.id));
+    const before = payments
+      .filter((p) => p.status === 'refunded' && !old.has(p.acceptance_id ?? ''))
+.reduce((sum, p) => sum + Number(p.amount), 0);
+    const refunded = before + (await giveBack(admin, paid));
 
     // Only if it is still open, in case the business finished it meanwhile.
     const { data: cancelled, error: cancelError } = await admin
@@ -80,7 +87,7 @@ Deno.serve(async (req) => {
         status: 'declined',
         cancelled_at: new Date().toISOString(),
         cancelled_by: 'customer',
-        ...(keptDeposit > 0 ? {} : { deposit_paid_at: null }),
+        deposit_paid_at: null,
       })
       .eq('id', requestId)
       .in('status', ['pending', 'accepted'])
@@ -90,12 +97,7 @@ Deno.serve(async (req) => {
 
     const { data: listing } = await admin.from('business_listings').select('business_id').eq('id', request.listing_id).maybeSingle();
     const who = request.customer_display_name || 'The customer';
-    const note =
-      keptDeposit > 0
-        ? ` It was less than ${FREE_CANCEL_HOURS} hours before the job, so you keep the £${keptDeposit.toFixed(2)} deposit.`
-        : refunded > 0
-          ? ' Their payment has been refunded.'
-          : '';
+    const note = refunded > 0 ? ' Their payment has been refunded.' : '';
     await notifyUser(admin, listing?.business_id, 'Booking cancelled', `${who} cancelled Case #${request.case_number}.${note}`, {
       requestId,
       event: 'request_cancelled',
@@ -113,7 +115,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    return json({ ok: true, refunded, keptDeposit });
+    // An older app also looks for how much the business kept, which is now nothing.
+    return json({ ok: true, refunded, keptDeposit: 0 });
   } catch (err) {
     console.error('cancel-request error', err);
     return json({ error: 'Could not cancel. Please try again.' }, 500);

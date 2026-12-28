@@ -252,9 +252,25 @@ export type ChatMessage = {
   kind: 'text' | 'quote' | 'image';
   text?: string;
   amount?: number;
+  // On a quote: what has to be paid up front, if anything.
+  depositAmount?: number;
   imageUri?: string;
   createdAt: string;
 };
+
+/** What the server says a customer would be agreeing to. Shown as it comes. */
+export type QuoteTerms = {
+  sections: { heading: string; lines: string[]; bullets: boolean }[];
+  boxes: string[];
+  button: string;
+  version: string;
+};
+
+/** The words a customer agreed to, kept from the moment they accepted. */
+export type Agreement = { wording: string; acceptedAt: string };
+
+/** Who a customer is really hiring. Shown when they come to accept a quote. */
+export type BusinessLegal = { legalName: string; address: string; phone: string; email: string };
 
 export type CompanyProfile = {
   id?: string;

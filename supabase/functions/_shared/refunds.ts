@@ -12,12 +12,12 @@ const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   httpClient: Stripe.createFetchHttpClient(),
 });
 
-export type Payment = { id: string; kind: string; amount: number; status: string; stripe_payment_intent_id: string | null };
+export type Payment = { id: string; kind: string; amount: number; status: string; stripe_payment_intent_id: string | null; acceptance_id: string | null };
 
 export async function paymentsOn(admin: any, requestId: string): Promise<Payment[]> {
   const { data, error } = await admin
     .from('job_payments')
-    .select('id, kind, amount, status, stripe_payment_intent_id')
+    .select('id, kind, amount, status, stripe_payment_intent_id, acceptance_id')
     .eq('request_id', requestId);
   if (error) throw error;
   return data ?? [];

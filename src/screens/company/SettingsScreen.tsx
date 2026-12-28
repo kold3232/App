@@ -2,8 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import React, { useState } from 'react';
 import Constants from 'expo-constants';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { BusinessDetailsForm } from '../../components/BusinessDetailsForm';
 import { DeleteAccountRow } from '../../components/DeleteAccountRow';
 import { LegalTextModal } from '../../components/LegalTextModal';
 import { BusinessTile } from '../../components/BusinessCard';
@@ -18,8 +19,9 @@ export default function SettingsScreen() {
   // of the web app. Phones keep the single list.
   const isDesktop = useIsDesktop();
   const col = isDesktop ? styles.col : undefined;
-  const { setMode, businessAccount, signOutBusiness, paymentAccount } = useApp();
+  const { setMode, businessAccount, signOutBusiness, paymentAccount, businessLegal } = useApp();
   const navigation = useNavigation<any>();
+  const [showDetails, setShowDetails] = useState(false);
   const [showTerms, setShowTerms] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
 
@@ -74,7 +76,14 @@ export default function SettingsScreen() {
 
         <Text style={styles.groupLabel}>Business</Text>
         <View style={styles.group}>
-          <Row first icon="people-outline" label="Your team" onPress={() => navigation.navigate('Team')} />
+          <Row
+            first
+            icon="business-outline"
+            label="Business details"
+            onPress={() => setShowDetails(true)}
+            right={businessLegal === null ? <Text style={styles.rowBadge}>Add</Text> : undefined}
+          />
+          <Row icon="people-outline" label="Your team" onPress={() => navigation.navigate('Team')} />
           <Row icon="shield-checkmark-outline" label="Verification" onPress={() => navigation.navigate('Verification')} />
           <Row
             icon="card-outline"
@@ -115,6 +124,19 @@ export default function SettingsScreen() {
         </View>
       </ScrollView>
 
+      <Modal visible={showDetails} transparent={isDesktop} animationType={isDesktop ? 'fade' : 'slide'} onRequestClose={() => setShowDetails(false)}>
+        <View style={isDesktop ? styles.detailsBackdrop : { flex: 1 }}>
+          <View style={isDesktop ? styles.detailsWindow : { flex: 1 }}>
+          <SafeAreaProvider>
+            <SafeAreaView style={styles.container}>
+              <Text style={styles.detailsTitle}>Business details</Text>
+              <BusinessDetailsForm onSaved={() => setShowDetails(false)} onCancel={() => setShowDetails(false)} />
+            </SafeAreaView>
+          </SafeAreaProvider>
+          </View>
+        </View>
+      </Modal>
+
       <LegalTextModal
         visible={showTerms}
         onClose={() => setShowTerms(false)}
@@ -138,6 +160,10 @@ const styles = StyleSheet.create({
   col: { flex: 1, minWidth: 0 },
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   title: { fontSize: 25, fontWeight: '800', color: colors.primary, letterSpacing: -0.2 },
+  detailsBackdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(10,20,40,0.45)' },
+  // No flex here: it would squash the window to nothing.
+  detailsWindow: { width: 520, maxWidth: '100%', height: 640, maxHeight: '90%', borderRadius: radius.lg, overflow: 'hidden' },
+  detailsTitle: { fontSize: 20, fontWeight: '800', color: colors.primary, paddingHorizontal: spacing.lg, paddingTop: spacing.lg },
   accountCard: {
     flexDirection: 'row',
     alignItems: 'center',

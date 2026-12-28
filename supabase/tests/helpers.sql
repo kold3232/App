@@ -51,3 +51,8 @@ end $$;
 
 grant usage on schema test to anon, authenticated, service_role;
 grant execute on all functions in schema test to anon, authenticated, service_role;
+
+-- The two working businesses have said who they are, so they can quote.
+insert into public.business_legal_details (business_id, legal_name, address, phone, email) values
+  ('b0000000-0000-0000-0000-000000000001', 'Test Plumbing Ltd', '1 Main Street, Gibraltar', '20000001', 'plumber@test'),
+  ('b0000000-0000-0000-0000-000000000002', 'Pat Painter', '2 Main Street, Gibraltar', '20000002', 'painter@test');

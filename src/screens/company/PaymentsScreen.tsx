@@ -100,12 +100,12 @@ export default function PaymentsScreen() {
           <Step
             icon="pricetag-outline"
             title="You quote, they accept"
-            body="Same as now. Nothing about quoting changes."
+            body="Send your price in the chat. They see it, who you are and the cancellation rules, and accept in the app."
           />
           <Step
             icon="shield-outline"
             title="Ask for a deposit if you want one"
-            body="Optional, on quotes of £250 or more, and up to 25% of the quote. It comes off the final bill rather than being extra."
+            body="Optional, on quotes of £250 or more, and up to 25% of the quote. Add it when you send the quote. The job isn't booked until it's paid, and it comes off the final bill."
           />
           <Step
             icon="hammer-outline"
