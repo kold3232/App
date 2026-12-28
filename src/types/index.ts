@@ -178,7 +178,15 @@ export type JobPayment = {
   createdAt: string;
   paidAt?: string;
   refundedAt?: string;
+  // How much has gone back. All of it once the status is 'refunded'.
+  refundedAmount: number;
+  // When Stripe can send it on to the business's bank.
+  availableOn?: string;
+  disputeStatus?: 'open' | 'won' | 'lost';
 };
+
+/** A money problem Stripe has told us about that needs somebody on the team. */
+export type AdminAlert = { key: string; title: string; body: string; createdAt: string };
 
 // Where a business is up to with Stripe. charges_enabled is the one that
 // matters: an account can exist, and have submitted everything, and still not

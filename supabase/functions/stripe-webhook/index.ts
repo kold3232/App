@@ -93,6 +93,57 @@ async function markPaymentStatus(session: Stripe.Checkout.Session, status: 'expi
 // This, not the app, is what marks a job payment as taken. The client saying
 // "the sheet said it worked" is not evidence that money moved.
 
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Europe/Gibraltar', weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+
+/**
+ * When Stripe will have the money ready to send on. For our kind of payment the
+ * business's share is ready on the same day as the payment itself. Good to
+ * know, never worth failing over.
+ */
+async function noteWhenAvailable(admin: any, intent: Stripe.PaymentIntent, paymentId: string): Promise<string | null> {
+  try {
+    const chargeId = typeof intent.latest_charge === 'string' ? intent.latest_charge : intent.latest_charge?.id;
+    if (!chargeId) return null;
+    const charge = await stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] });
+    const entry = charge.balance_transaction;
+    if (!entry || typeof entry === 'string') return null;
+    const availableOn = new Date(entry.available_on * 1000).toISOString();
+    await admin.from('job_payments').update({ available_on: availableOn }).eq('id', paymentId);
+    return availableOn;
+  } catch (err) {
+    console.error('could not find out when a payment will be available', intent.id, err);
+    return null;
+  }
+}
+
+/** A money problem somebody on the team has to deal with. Raised once, however often Stripe says it. */
+async function raiseAlert(admin: any, key: string, title: string, body: string, requestId: string | null) {
+  const { error } = await admin.from('admin_alerts').insert({ key, title, body, request_id: requestId });
+  if (error?.code === '23505') return;
+  if (error) throw error;
+  await notifyAdmins(admin, title, body, { requestId, event: 'admin_alert' });
+}
+
+/** The payment a Stripe charge belongs to, with enough about the job to name it. */
+async function paymentForCharge(admin: any, charge: Stripe.Charge) {
+  const intentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+  if (!intentId) return null;
+  const { data: payment, error } = await admin
+    .from('job_payments')
+    .select('id, request_id, kind, amount, status, refunded_amount')
+    .eq('stripe_payment_intent_id', intentId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!payment) return null;
+  const { data: job } = await admin
+    .from('service_requests')
+    .select('case_number, company_name, customer_display_name')
+    .eq('id', payment.request_id)
+    .maybeSingle();
+  return { ...payment, label: `Case #${job?.case_number} (${job?.customer_display_name || 'customer'} and ${job?.company_name})` };
+}
+
 async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
   const admin = adminClient();
 
@@ -160,11 +211,25 @@ async function markJobPaymentPaid(intent: Stripe.PaymentIntent) {
     return;
   }
 
+  const first = payment.status !== 'paid';
+  const availableOn = await noteWhenAvailable(admin, intent, payment.id);
+
   // The balance being paid settles the platform's commission on that job too:
   // it was taken as an application fee out of this very charge, so there is
   // nothing left to collect.
   if (payment.kind === 'final') {
-    await admin.from('service_requests').update({ commission_paid: true }).eq('id', payment.request_id);
+    const { error } = await admin.from('service_requests').update({ commission_paid: true }).eq('id', payment.request_id);
+    if (error) throw error;
+    // Said here and not by the customer's phone, which only knows that a card
+    // went through, and may have been closed the moment it did.
+    if (first) {
+      const { data: listing } = await admin.from('business_listings').select('business_id').eq('id', job?.listing_id).maybeSingle();
+      const who = job?.customer_display_name || 'The customer';
+      const amount = `£${Number(payment.amount).toFixed(2)}`;
+      const data = { requestId: payment.request_id, event: 'job_paid' };
+      await notifyUser(admin, listing?.business_id, 'Payment accepted', `${who} paid ${amount} for Case #${job?.case_number}.${availableOn ? ` Stripe can send it to your bank from ${shortDate(availableOn)}.` : ''}`, data);
+      await notifyAdmins(admin, 'RockServ activity', `${who} ↔ ${job?.company_name} · Case #${job?.case_number}: paid ${amount}`, data);
+    }
   }
   // A paid deposit unblocks the work. Recorded on the job so every screen that
   // has to decide whether it can proceed can read it without a second query.
@@ -219,23 +284,38 @@ async function markJobPaymentFailed(intent: Stripe.PaymentIntent) {
     .eq('status', 'pending');
 }
 
-async function markJobPaymentRefunded(charge: Stripe.Charge) {
-  const intentId = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
-  if (!intentId) return;
-
+// Money going back, all of it or some of it. Stripe's messages can arrive twice
+// or in the wrong order, so the total is always read fresh rather than taken
+// from the message.
+async function recordRefunds(chargeId: string) {
   const admin = adminClient();
-  const { data: payment } = await admin
-    .from('job_payments')
-    .select('id, request_id, kind, status')
-    .eq('stripe_payment_intent_id', intentId)
-    .maybeSingle();
-  if (!payment || payment.status === 'refunded') return;
+  const charge = await stripe.charges.retrieve(chargeId);
+  const payment = await paymentForCharge(admin, charge);
+  if (!payment) return;
 
-  await admin
+  if (charge.amount_refunded < charge.amount) {
+    // The rest is still paid. This is also how a refund that failed comes back.
+    const refunded = Math.round(charge.amount_refunded) / 100;
+    if (payment.status !== 'refunded' && Number(payment.refunded_amount) === refunded) return;
+    const { error } = await admin
+      .from('job_payments')
+      .update({
+        refunded_amount: refunded,
+        refunded_at: refunded > 0 ? new Date().toISOString() : null,
+        ...(payment.status === 'refunded' ? { status: 'paid' } : {}),
+      })
+      .eq('id', payment.id);
+    // 23505: the customer has paid again since. The alert covers this one.
+    if (error && error.code !== '23505') throw error;
+    return;
+  }
+
+  if (payment.status === 'refunded') return;
+  const { error } = await admin
     .from('job_payments')
     .update({ status: 'refunded', refunded_at: new Date().toISOString() })
     .eq('id', payment.id);
-
+  if (error) throw error;
   // The commission went back with it, so the job owes it again.
   if (payment.kind === 'final') {
     await admin.from('service_requests').update({ commission_paid: false }).eq('id', payment.request_id);
@@ -244,6 +324,72 @@ async function markJobPaymentRefunded(charge: Stripe.Charge) {
   if (payment.kind === 'deposit') {
     await admin.from('service_requests').update({ deposit_paid_at: null }).eq('id', payment.request_id);
   }
+}
+
+// Rare: the customer's bank would not take the money back. Stripe returns it to
+// RockServ, and somebody has to pay the customer another way.
+async function refundFailed(refund: Stripe.Refund) {
+  const chargeId = typeof refund.charge === 'string' ? refund.charge : refund.charge?.id;
+  if (!chargeId) return;
+  const admin = adminClient();
+  const payment = await paymentForCharge(admin, await stripe.charges.retrieve(chargeId));
+  await recordRefunds(chargeId);
+  await raiseAlert(
+    admin,
+    `refund-failed:${refund.id}`,
+    'Refund failed',
+    `The £${(refund.amount / 100).toFixed(2)} refund on ${payment?.label ?? `Stripe charge ${chargeId}`} did not reach the customer. Stripe has put the money back in RockServ's balance, so pay them another way.`,
+    payment?.request_id ?? null
+  );
+}
+
+const DISPUTE_REASONS: Record<string, string> = {
+  fraudulent: 'they say they did not make the payment',
+  product_not_received: 'they say the job was not done',
+  product_unacceptable: 'they are not happy with the job',
+  duplicate: 'they say they paid twice',
+  credit_not_processed: 'they say they are owed a refund',
+};
+
+async function disputeChanged(dispute: Stripe.Dispute, closed: boolean) {
+  const chargeId = typeof dispute.charge === 'string' ? dispute.charge : dispute.charge.id;
+  const admin = adminClient();
+  const payment = await paymentForCharge(admin, await stripe.charges.retrieve(chargeId));
+  const label = payment?.label ?? `Stripe charge ${chargeId}`;
+  const amount = `£${(dispute.amount / 100).toFixed(2)}`;
+  // Anything but 'lost' ends with the money staying where it was.
+  const outcome = dispute.status === 'lost' ? 'lost' : 'won';
+  if (payment) {
+    let update = admin
+      .from('job_payments')
+      .update(closed ? { dispute_status: outcome } : { dispute_status: 'open', disputed_at: new Date(dispute.created * 1000).toISOString() })
+      .eq('id', payment.id);
+    // An opening message that turns up late must not reopen a closed one.
+    if (!closed) update = update.is('dispute_status', null);
+    const { error } = await update;
+    if (error) throw error;
+  }
+  if (closed) {
+    await raiseAlert(
+      admin,
+      `dispute-closed:${dispute.id}`,
+      outcome === 'lost' ? 'Card dispute lost' : 'Card dispute closed',
+      outcome === 'lost'
+        ? `The bank gave the customer back ${amount} on ${label}. Stripe took it from RockServ, so sort it out with the business.`
+        : `The dispute over ${amount} on ${label} is over and the payment stands.`,
+      payment?.request_id ?? null
+    );
+    return;
+  }
+  const due = dispute.evidence_details?.due_by;
+  const reason = DISPUTE_REASONS[dispute.reason];
+  await raiseAlert(
+    admin,
+    `dispute:${dispute.id}`,
+    'Card dispute',
+    `The customer's bank is disputing ${amount} on ${label}${reason ? `: ${reason}` : ''}. Answer it in the Stripe dashboard${due ? ` by ${shortDate(new Date(due * 1000).toISOString())}` : ''}, or the money is lost.`,
+    payment?.request_id ?? null
+  );
 }
 
 // Stripe is the authority on whether a business is cleared to be paid, so the
@@ -305,7 +451,22 @@ Deno.serve(async (req) => {
       await markJobPaymentFailed(event.data.object as Stripe.PaymentIntent);
       break;
     case 'charge.refunded':
-      await markJobPaymentRefunded(event.data.object as Stripe.Charge);
+      await recordRefunds((event.data.object as Stripe.Charge).id);
+      break;
+    // Which of these Stripe sends for a failed refund depends on how old the
+    // webhook is, so all three are listened for.
+    case 'charge.refund.updated':
+    case 'refund.updated':
+    case 'refund.failed': {
+      const refund = event.data.object as Stripe.Refund;
+      if (refund.status === 'failed') await refundFailed(refund);
+      break;
+    }
+    case 'charge.dispute.created':
+      await disputeChanged(event.data.object as Stripe.Dispute, false);
+      break;
+    case 'charge.dispute.closed':
+      await disputeChanged(event.data.object as Stripe.Dispute, true);
       break;
 
     // Onboarding progress, and any later suspension. A business can be cleared

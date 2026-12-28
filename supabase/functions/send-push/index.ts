@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
     const { data: request } = await admin
       .from('service_requests')
       .select(
-        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount, quote_accepted, deposit_paid_at, open_quote_amount, job_value'
+        'id, case_number, customer_id, listing_id, company_name, category_name, customer_display_name, assigned_employee_id, quoted_amount, scheduled_for, deposit_amount, quote_accepted, open_quote_amount, job_value'
       )
       .eq('id', requestId)
       .maybeSingle();
@@ -312,21 +312,11 @@ Deno.serve(async (req) => {
           ? `${listingName} asked for a £${Number(request.deposit_amount).toFixed(2)} deposit on ${caseLabel}. It comes off the total.`
           : `${listingName} asked for a deposit on ${caseLabel}.`;
         break;
+      // An older app says these when a card goes through. Only Stripe knows
+      // whether it was paid, so stripe-webhook tells the business instead.
       case 'deposit_paid':
-        // An older app says this when the card goes through. Stripe says it
-        // properly, in stripe-webhook, and only then has it been paid.
-        if (!request.deposit_paid_at) return ok({ ok: false, reason: 'not paid' });
-        recipientId = businessId;
-        title = 'Deposit paid';
-        body = request.deposit_amount
-          ? `${customerLabel} paid the £${Number(request.deposit_amount).toFixed(2)} deposit on ${caseLabel}.`
-          : `${customerLabel} paid the deposit on ${caseLabel}.`;
-        break;
       case 'job_paid':
-        recipientId = businessId;
-        title = 'Job paid';
-        body = `${customerLabel} paid for ${caseLabel}. Your share is on its way to your account.`;
-        break;
+        return ok({ ok: true, sent: 0 });
       default:
         return ok({ ok: false, reason: 'unknown event' });
     }

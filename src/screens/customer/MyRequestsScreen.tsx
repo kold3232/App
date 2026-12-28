@@ -327,8 +327,7 @@ export default function MyRequestsScreen() {
           const summary = summaryLine(item);
           const amount = item.jobValue ?? item.quotedAmount;
           const refunded = (payments.get(item.id) ?? [])
-            .filter((p) => p.status === 'refunded')
-            .reduce((sum, p) => sum + p.amount, 0);
+            .reduce((sum, p) => sum + p.refundedAmount, 0);
 
           return (
             <View style={[styles.card, isDesktop && styles.cardDesktop]}>

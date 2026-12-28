@@ -6,7 +6,7 @@ import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
-import { JobReport } from '../../types';
+import { AdminAlert, JobReport } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
@@ -26,14 +26,18 @@ export default function AdminQueueScreen() {
     requests,
     refreshRequests,
     fetchOpenReports,
+    fetchAdminAlerts,
+    closeAdminAlert,
     resolveReport,
     setVettingWaived,
   } = useApp();
   const [reports, setReports] = useState<JobReport[]>([]);
   const [reportNote, setReportNote] = useState<Record<string, string>>({});
+  const [alerts, setAlerts] = useState<AdminAlert[]>([]);
   const loadReports = useCallback(() => {
     void fetchOpenReports().then(setReports);
-  }, [fetchOpenReports]);
+    void fetchAdminAlerts().then(setAlerts);
+  }, [fetchOpenReports, fetchAdminAlerts]);
   const navigation = useNavigation<any>();
   const [rejectingListingId, setRejectingListingId] = useState<string | null>(null);
   const [listingReason, setListingReason] = useState('');
@@ -71,6 +75,7 @@ export default function AdminQueueScreen() {
     (r) => r.status === 'pending' && !r.firstBusinessReplyAt && new Date(r.createdAt).getTime() < twoDaysAgo
   ).length;
   const tiles: { label: string; count: number; icon: keyof typeof Ionicons.glyphMap; go?: () => void }[] = [
+    { label: 'Payment problems', count: alerts.length, icon: 'card-outline' },
     { label: 'New businesses', count: pending.length, icon: 'business-outline' },
     { label: 'New listings', count: pendingListings.length, icon: 'pricetag-outline' },
     { label: 'Staff requests', count: pendingSeatRequests.length, icon: 'people-outline' },
@@ -147,6 +152,12 @@ export default function AdminQueueScreen() {
     );
   }
 
+  async function handleAlert(key: string) {
+    const { error } = await closeAdminAlert(key);
+    if (error) notify('Could not save', error);
+    else setAlerts((prev) => prev.filter((a) => a.key !== key));
+  }
+
   function handleRejectConfirm(id: string, name: string) {
     if (!reason.trim()) return;
     rejectAdminApplication(id, reason.trim());
@@ -181,6 +192,26 @@ export default function AdminQueueScreen() {
                 </Pressable>
               ))}
             </View>
+            {alerts.length > 0 && (
+              <View style={styles.seatSection}>
+                <SectionLabel>Payment problems</SectionLabel>
+                {alerts.map((alert) => (
+                  <Card key={alert.key} style={{ marginTop: spacing.sm }}>
+                    <View style={styles.reportHead}>
+                      <Ionicons name="card-outline" size={18} color={colors.danger} />
+                      <Text style={styles.businessName}>{alert.title}</Text>
+                    </View>
+                    <Text style={styles.contact}>{alert.body}</Text>
+                    <Text style={styles.submitted}>{new Date(alert.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
+                    <View style={styles.actions}>
+                      <View style={{ flex: 1 }}>
+                        <Button title="Sorted" onPress={() => handleAlert(alert.key)} />
+                      </View>
+                    </View>
+                  </Card>
+                ))}
+              </View>
+            )}
             {reports.length > 0 && (
               <View style={styles.seatSection}>
                 <SectionLabel>Customer reports</SectionLabel>

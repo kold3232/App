@@ -12,12 +12,12 @@ const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   httpClient: Stripe.createFetchHttpClient(),
 });
 
-export type Payment = { id: string; kind: string; amount: number; status: string; stripe_payment_intent_id: string | null; acceptance_id: string | null };
+export type Payment = { id: string; kind: string; amount: number; status: string; stripe_payment_intent_id: string | null; acceptance_id: string | null; refunded_amount: number };
 
 export async function paymentsOn(admin: any, requestId: string): Promise<Payment[]> {
   const { data, error } = await admin
     .from('job_payments')
-    .select('id, kind, amount, status, stripe_payment_intent_id, acceptance_id')
+    .select('id, kind, amount, status, stripe_payment_intent_id, acceptance_id, refunded_amount')
     .eq('request_id', requestId);
   if (error) throw error;
   return data ?? [];
@@ -48,7 +48,8 @@ export async function giveBack(admin: any, payments: Payment[]): Promise<number>
       .update({ status: 'refunded', refunded_at: new Date().toISOString() })
       .eq('id', payment.id);
     if (error) throw error;
-    total += Number(payment.amount);
+    // Some of it may have gone back already.
+    total += Number(payment.amount) - Number(payment.refunded_amount);
   }
   return Math.round(total * 100) / 100;
 }
