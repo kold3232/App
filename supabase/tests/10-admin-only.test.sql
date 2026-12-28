@@ -32,3 +32,14 @@ select test.ok('an admin can', (select bool_and(display_priority = 5) from publi
 select test.login('ben');
 insert into public.businesses (id, name, email, phone, is_approved, application_status, employee_seats) values (test.who('ben'), 'Ben Builds', 'ben@test', '20000009', true, 'approved', 9);
 select test.ok('a new business can sign up, and waits for approval', (select not is_approved and application_status = 'pending' and employee_seats = 0 from public.businesses where id = test.who('ben')));
+
+-- Reviewing proposals and access requests is RockServ's call, not the business's.
+select test.login('plumber');
+insert into public.proposed_categories (slug, name, proposed_by, status, reviewed_at) values ('roof-tiling', 'Roof tiling', test.who('plumber'), 'approved', now());
+select test.ok('a business cannot approve its own category proposal', (select status = 'pending' and reviewed_at is null from public.proposed_categories where slug = 'roof-tiling'));
+insert into public.employee_access_requests (business_id, note, status, seats_approved, admin_note, reviewed_at) values (test.who('plumber'), 'Need staff', 'approved', 50, 'ok', now());
+select test.ok('or approve its own request for staff seats', (select status = 'pending' and seats_approved is null and admin_note = '' and reviewed_at is null from public.employee_access_requests where business_id = test.who('plumber')));
+
+select test.login('admin');
+update public.employee_access_requests set status = 'approved', seats_approved = 3 where business_id = test.who('plumber');
+select test.ok('an admin can approve a request', (select status = 'approved' and seats_approved = 3 from public.employee_access_requests where business_id = test.who('plumber')));
