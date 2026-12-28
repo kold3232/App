@@ -48,6 +48,7 @@ import {
   RequestContact,
   Review,
   ServiceRequest,
+  UnpaidJob,
   ListingStatus,
   UserMode,
   VerificationStatus,
@@ -210,7 +211,7 @@ type AppContextValue = {
   businessLegal: BusinessLegal | null | undefined;
   saveBusinessLegal: (details: BusinessLegal) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
-  addRequest: (input: NewServiceRequest) => Promise<string>;
+  addRequest: (input: NewServiceRequest) => Promise<{ id?: string; error?: string }>;
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
   completeRequest: (id: string, jobValue: number) => Promise<{ error?: string }>;
   confirmCompletion: (id: string) => Promise<{ error?: string }>;
@@ -316,6 +317,9 @@ type AppContextValue = {
   fetchMyReports: () => Promise<JobReport[]>;
   // Admin: reports and vetting.
   fetchOpenReports: () => Promise<JobReport[]>;
+  fetchUnpaidJobs: () => Promise<UnpaidJob[]>;
+  // The job stopping this customer sending new requests, if there is one.
+  fetchMyOverdueJob: () => Promise<{ requestId: string; companyName: string; due: number } | null>;
   fetchAdminAlerts: () => Promise<AdminAlert[]>;
   closeAdminAlert: (key: string) => Promise<{ error?: string }>;
   resolveReport: (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => Promise<{ error?: string; strikes?: number; suspended?: boolean }>;
@@ -1238,7 +1242,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (input: NewServiceRequest) => {
       const { data: sessionData } = await supabase.auth.getSession();
       const customerId = sessionData.session?.user.id;
-      if (!customerId) return '';
+      if (!customerId) return { error: NOT_SIGNED_IN };
       const { data, error } = await supabase
         .from('service_requests')
         .insert({
@@ -1259,7 +1263,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .select()
         .single();
-      if (error || !data) return '';
+      if (error || !data) return { error: saveError(error) };
 
       // Second write, deliberately: these are the fields the business must not
       // see yet, and they only exist in a table it cannot read from until the
@@ -1290,7 +1294,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { data: sess } = await supabase.auth.getSession();
       if (sess.session) registerForPushNotifications(sess.session.user.id, { ask: true });
       setRequests((prev) => [mapRequestRow(data, input.contact), ...prev]);
-      return data.id as string;
+      return { id: data.id as string };
     },
     [mapRequestRow]
   );
@@ -2581,6 +2585,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return data.map(mapReportRow);
   }, []);
 
+  const fetchUnpaidJobs = useCallback(async (): Promise<UnpaidJob[]> => {
+    const { data } = await supabase.rpc('admin_unpaid_jobs');
+    return ((data ?? []) as any[]).map((row) => ({
+      requestId: row.request_id,
+      caseNumber: Number(row.case_number),
+      companyName: row.company_name,
+      customerName: row.customer_name || 'Customer',
+      due: Number(row.due),
+      dueSince: row.due_since,
+      canPay: !!row.can_pay,
+    }));
+  }, []);
+
+  const fetchMyOverdueJob = useCallback(async () => {
+    const { data } = await supabase.rpc('my_overdue_job');
+    const row = (data as any[] | null)?.[0];
+    return row ? { requestId: row.request_id as string, companyName: row.company_name as string, due: Number(row.due) } : null;
+  }, []);
+
   const fetchAdminAlerts = useCallback(async (): Promise<AdminAlert[]> => {
     const { data } = await supabase
       .from('admin_alerts')
@@ -3248,6 +3271,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reportJob,
       fetchMyReports,
       fetchOpenReports,
+      fetchUnpaidJobs,
+      fetchMyOverdueJob,
       fetchAdminAlerts,
       closeAdminAlert,
       resolveReport,
@@ -3401,6 +3426,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reportJob,
       fetchMyReports,
       fetchOpenReports,
+      fetchUnpaidJobs,
+      fetchMyOverdueJob,
       fetchAdminAlerts,
       closeAdminAlert,
       resolveReport,

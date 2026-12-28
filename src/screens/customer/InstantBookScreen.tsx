@@ -99,7 +99,7 @@ export default function InstantBookScreen({ route, navigation }: Props) {
       return;
     }
     setSubmitting(true);
-    const id = await addRequest({
+    const { id, error } = await addRequest({
       companyId: company!.id,
       companyName: company!.name,
       categoryName,
@@ -120,9 +120,9 @@ export default function InstantBookScreen({ route, navigation }: Props) {
     });
     setSubmitting(false);
     if (!id) {
-      // Most likely cause is someone else taking the slot first, so reload
-      // rather than leaving a stale list on screen.
-      notify('That slot has gone', 'Someone booked it first. Pick another time.');
+      // Often someone else took the slot first, so reload rather than leaving a
+      // stale list on screen.
+      notify('Not booked', error ?? 'Please try again.');
       setSelectedSlot(null);
       setSlots(await fetchAvailableSlots(route.params.companyId));
       return;

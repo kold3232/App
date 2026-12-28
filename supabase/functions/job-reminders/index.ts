@@ -1,8 +1,11 @@
-// Two reminders, each sent once per job:
+// Reminders, each sent once per job:
 //   1. The day before a booked job, to the customer and the business, so
 //      fewer people forget and fewer visits are wasted.
 //   2. A day after a job is finished, asking the customer for a review if
 //      they have not left one. Reviews are what new customers trust.
+//   3. To the team, when a business has used up its 7 days to say what is
+//      fair on a job cancelled after it started.
+//   4. To a customer who has not paid, 1, 3 and 7 days after the job.
 //
 // Called by the database's own timer once an hour. Only sends in the daytime:
 // nobody wants to be woken up about tomorrow's plumber.
@@ -142,6 +145,37 @@ Deno.serve(async (req) => {
         `If ${r.company_name} has not told you what is fair for the work on Case #${r.case_number}, refund the customer everything. Open the case and settle it at £0.`,
         r.id
       );
+    }
+
+    // 4. Finished and not paid for. If the timer missed a day, only the latest
+    // reminder goes out, not all of them at once.
+    const { data: unpaid, error: unpaidError } = await admin.rpc('unpaid_jobs');
+    if (unpaidError) throw unpaidError;
+    for (const r of ((unpaid ?? []) as any[]).slice(0, MAX_PER_RUN)) {
+      const days = (now - Date.parse(r.due_since)) / 86400000;
+      const step = days >= 7 ? 3 : days >= 3 ? 2 : days >= 1 ? 1 : 0;
+      if (!r.can_pay || !r.customer_id || step <= r.reminders_sent) continue;
+      const { data: marked, error } = await admin
+        .from('service_requests')
+        .update({ pay_reminders_sent: step })
+        .eq('id', r.request_id)
+        .eq('pay_reminders_sent', r.reminders_sent)
+        .select('id');
+      if (error) throw error;
+      if (!marked?.length) continue;
+      const amount = `£${Number(r.due).toFixed(2)}`;
+      notes.push({
+        userId: r.customer_id,
+        title: step === 3 ? 'Your payment is a week late' : `${amount} to pay ${r.company_name}`,
+        body:
+          step === 1
+            ? `Your job is done. Open My Requests to pay ${amount}. If something isn't right, report a problem there instead.`
+            : step === 2
+              ? `Your job was finished 3 days ago. Please pay ${amount} in My Requests. After 7 days you can't send new requests until it's paid.`
+              : `You owe ${r.company_name} ${amount}. You can't send new requests until it's paid. If something isn't right, report a problem on the job.`,
+        requestId: r.request_id,
+        event: 'payment_reminder',
+      });
     }
 
     // Deliver: push where there is a phone, email otherwise.

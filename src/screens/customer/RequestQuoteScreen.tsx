@@ -124,9 +124,9 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
     }
     setSubmitting(true);
     const targets = [company!, ...similar.filter((b) => extraIds.includes(b.id))];
-    const ids: (string | null)[] = [];
+    const sent: { id?: string; error?: string }[] = [];
     for (const target of targets) {
-    ids.push(await addRequest({
+    sent.push(await addRequest({
       companyId: target.id,
       companyName: target.name,
       categoryName,
@@ -147,9 +147,9 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
     }));
     }
     setSubmitting(false);
-    const id = ids[0];
+    const { id, error } = sent[0];
     if (!id) {
-      notify('Could not send request', 'Something went wrong sending your request. Please try again.');
+      notify('Could not send request', error ?? 'Something went wrong sending your request. Please try again.');
       return;
     }
     navigation.popToTop();

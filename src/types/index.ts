@@ -189,6 +189,9 @@ export type JobPayment = {
   disputeStatus?: 'open' | 'won' | 'lost';
 };
 
+/** A finished job the customer still owes money on. */
+export type UnpaidJob = { requestId: string; caseNumber: number; companyName: string; customerName: string; due: number; dueSince: string; canPay: boolean };
+
 /** A money problem Stripe has told us about that needs somebody on the team. */
 export type AdminAlert = { key: string; title: string; body: string; createdAt: string };
 

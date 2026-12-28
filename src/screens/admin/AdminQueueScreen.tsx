@@ -6,7 +6,7 @@ import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
-import { AdminAlert, JobReport } from '../../types';
+import { AdminAlert, JobReport, UnpaidJob } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
@@ -27,6 +27,7 @@ export default function AdminQueueScreen() {
     refreshRequests,
     fetchOpenReports,
     fetchAdminAlerts,
+    fetchUnpaidJobs,
     closeAdminAlert,
     resolveReport,
     setVettingWaived,
@@ -34,10 +35,12 @@ export default function AdminQueueScreen() {
   const [reports, setReports] = useState<JobReport[]>([]);
   const [reportNote, setReportNote] = useState<Record<string, string>>({});
   const [alerts, setAlerts] = useState<AdminAlert[]>([]);
+  const [unpaid, setUnpaid] = useState<UnpaidJob[]>([]);
   const loadReports = useCallback(() => {
+    void fetchUnpaidJobs().then(setUnpaid);
     void fetchOpenReports().then(setReports);
     void fetchAdminAlerts().then(setAlerts);
-  }, [fetchOpenReports, fetchAdminAlerts]);
+  }, [fetchOpenReports, fetchAdminAlerts, fetchUnpaidJobs]);
   const navigation = useNavigation<any>();
   const [rejectingListingId, setRejectingListingId] = useState<string | null>(null);
   const [listingReason, setListingReason] = useState('');
@@ -76,6 +79,7 @@ export default function AdminQueueScreen() {
   ).length;
   const tiles: { label: string; count: number; icon: keyof typeof Ionicons.glyphMap; go?: () => void }[] = [
     { label: 'Payment problems', count: alerts.length, icon: 'card-outline' },
+    { label: 'Not paid', count: unpaid.length, icon: 'hourglass-outline' },
     { label: 'Cancelling after start', count: requests.filter((r) => r.shareAskedAt && !r.shareSettledAt && !r.cancelledAt).length, icon: 'cut-outline', go: () => navigation.navigate('Cases') },
     { label: 'New businesses', count: pending.length, icon: 'business-outline' },
     { label: 'New listings', count: pendingListings.length, icon: 'pricetag-outline' },
@@ -268,6 +272,31 @@ export default function AdminQueueScreen() {
                     </View>
                   </Card>
                 ))}
+              </View>
+            )}
+
+            {unpaid.length > 0 && (
+              <View style={styles.seatSection}>
+                <SectionLabel>Finished but not paid</SectionLabel>
+                <Card style={{ marginTop: spacing.sm }}>
+                  {unpaid.map((job, i) => {
+                    const days = Math.floor((Date.now() - new Date(job.dueSince).getTime()) / 86400000);
+                    return (
+                      <View key={job.requestId} style={[styles.unpaidRow, i > 0 && styles.unpaidDivider]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.contact}>
+                            Case #{job.caseNumber} · {job.customerName} → {job.companyName}
+                          </Text>
+                          <Text style={[styles.submitted, days >= 7 && { color: colors.danger, fontWeight: '700' }]}>
+                            {days < 1 ? 'Finished today' : `${days} day${days === 1 ? '' : 's'} late`}
+                            {!job.canPay ? ' · business cannot take payments' : days >= 7 ? ' · new requests blocked' : ''}
+                          </Text>
+                        </View>
+                        <Text style={styles.businessName}>£{job.due.toFixed(2)}</Text>
+                      </View>
+                    );
+                  })}
+                </Card>
               </View>
             )}
 
@@ -498,6 +527,8 @@ export default function AdminQueueScreen() {
 }
 
 const styles = StyleSheet.create({
+  unpaidRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.sm },
+  unpaidDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   reportHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   checkBox: { backgroundColor: colors.surfaceAlt, borderRadius: radius.md, padding: spacing.sm + 2, marginTop: spacing.sm, gap: 5 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
