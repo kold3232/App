@@ -273,7 +273,8 @@ export type CompanyProfile = {
   listingRejectionReason?: string;
 };
 
-export type ListingStatus = 'pending' | 'approved' | 'rejected';
+// 'paused' is set by RockServ from the web app's admin side.
+export type ListingStatus = 'pending' | 'approved' | 'rejected' | 'paused';
 
 // A listing as the admin panel sees it: any business's, in any status.
 export type AdminListing = CompanyProfile & {

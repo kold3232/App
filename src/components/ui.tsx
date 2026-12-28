@@ -103,12 +103,16 @@ export function RatingBadge({ rating, reviewCount }: { rating: number; reviewCou
 
 // Where a listing is in RockServ's approval: shown to businesses on their own
 // listings and to admins everywhere listings are managed.
-export function ListingStatusPill({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
+export function ListingStatusPill({ status }: { status: 'pending' | 'approved' | 'rejected' | 'paused' }) {
   const map = {
     pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Waiting for approval' },
     approved: { bg: colors.successBg, fg: colors.success, label: 'Live' },
     rejected: { bg: colors.dangerBg, fg: colors.danger, label: 'Not approved' },
+    paused: { bg: colors.infoBg, fg: colors.info, label: 'Paused by RockServ' },
   }[status];
+  // The web app shares this database and may add a status this version has not
+  // heard of. Show nothing rather than crash.
+  if (!map) return null;
   return (
     <View style={[styles.statusBadge, { backgroundColor: map.bg, alignSelf: 'flex-start' }]}>
       <Text style={[styles.statusBadgeText, { color: map.fg }]}>{map.label}</Text>
