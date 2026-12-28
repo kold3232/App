@@ -52,4 +52,8 @@ select test.ok('deleting that listing does', test.goes('d0000000-0000-0000-0000-
 select test.login('ana');
 select test.refused('nobody can list these from the app', 'select * from public.files_to_tidy()');
 reset role;
+set local role supabase_read_only_user;
+select count(*) from public.files_to_tidy(1000);
+reset role;
+select test.ok('the health check can count them', has_function_privilege('supabase_read_only_user', 'public.files_to_tidy(int)', 'execute'));
 select test.ok('the timer is on', exists (select 1 from cron.job where jobname = 'tidy-files' and active));

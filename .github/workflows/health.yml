@@ -42,7 +42,7 @@ jobs:
         run: supabase db query --remote --read-only "select j.jobname, j.schedule, j.active, d.status as last_result, d.start_time as last_run from cron.job j left join lateral (select status, start_time from cron.job_run_details r where r.jobid = j.jobid order by start_time desc limit 1) d on true"
       - name: What the server answered the timers (200 is good)
         if: always()
-        run: supabase db query --remote --read-only "select status_code, timed_out, created from net._http_response order by created desc limit 5"
+        run: supabase db query --remote --read-only "select status_code, timed_out, created, left(content, 100) as answer from net._http_response order by created desc limit 8"
       - name: Files left behind by deleted accounts (0 waiting is good, they are cleared hourly)
         if: always()
         run: supabase db query --remote --read-only "select (select count(*) from public.files_to_tidy(1000)) as waiting_to_be_deleted, (select count(*) from storage.objects) as files_stored"
