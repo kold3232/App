@@ -1,6 +1,6 @@
 -- A business cancelling a job it had accepted, with a deposit already paid.
 select test.server();
-update public.service_requests set status = 'accepted', quoted_amount = 200, quote_accepted = true, deposit_amount = 50, deposit_paid_at = now()
+update public.service_requests set status = 'accepted', quoted_amount = 400, quote_accepted = true, deposit_amount = 50, deposit_paid_at = now()
   where id = 'e0000000-0000-0000-0000-000000000003';
 select test.ok('the server''s own changes are kept', (select status = 'accepted' from public.service_requests where id = 'e0000000-0000-0000-0000-000000000003'));
 

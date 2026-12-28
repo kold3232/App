@@ -14,7 +14,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
   },
   {
     heading: '3. Bookings and payments',
-    body: "Businesses set their own prices, and you see the price or quote before you book. You pay by card in the app, through our payment provider Stripe, once the business marks the work as finished. A business may ask for a deposit first, which comes off the total.",
+    body: "Businesses set their own prices, and you see the price or quote before you book. You pay by card in the app, through our payment provider Stripe, once the business marks the work as finished. On quotes of £250 or more, a business may ask for a deposit of up to 25% first, which comes off the total.",
   },
   {
     heading: '4. Cancellations, no-shows and problems',

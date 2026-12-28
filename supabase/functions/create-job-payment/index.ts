@@ -152,6 +152,15 @@ Deno.serve(async (req) => {
       if (!request.quote_accepted || !request.quoted_amount) {
         return jsonResponse({ error: 'Accept the quote before paying a deposit.' }, 409);
       }
+      // The database has held to this since the rule came in. This catches one
+      // asked for before then and still waiting to be paid.
+      const quote = Number(request.quoted_amount);
+      if (quote < 250 || toPence(deposit) > Math.floor(toPence(quote) / 4)) {
+        return jsonResponse(
+          { error: `This deposit is more than RockServ allows, so please don't pay it. Ask ${business.name ?? 'the business'} in the chat to cancel it.` },
+          409
+        );
+      }
       amount = round2(deposit);
       // Commission is charged on the job total, not on each payment in
       // isolation. The deposit carries a provisional share of it now; the
