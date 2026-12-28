@@ -11,3 +11,7 @@ verify_jwt = false
 # checks the timer's key instead.
 [functions.nudge-stale-requests]
 verify_jwt = false
+
+# The same, for clearing out files left behind by deleted accounts.
+[functions.tidy-files]
+verify_jwt = false
