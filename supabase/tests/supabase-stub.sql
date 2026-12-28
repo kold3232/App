@@ -28,6 +28,9 @@ create function storage.foldername(name text) returns text[] language sql immuta
 
 create publication supabase_realtime;
 
+-- Who the health check is. It can look at everything and change nothing.
+create role supabase_read_only_user nologin bypassrls;
+grant usage on schema public to supabase_read_only_user;
 -- Who the Supabase dashboard is when it removes somebody's login.
 create role supabase_auth_admin nologin;
 grant usage on schema auth to supabase_auth_admin;
