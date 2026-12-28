@@ -120,6 +120,10 @@ export type ServiceRequest = {
   status: RequestStatus;
   // Set when a job that was on is called off. The status is 'declined' as
   // well, so anything that skips those skips these.
+  // The customer wants to cancel a job that has started, and support is working
+  // out what the business should be paid.
+  shareAskedAt?: string;
+  shareSettledAt?: string;
   cancelledAt?: string;
   // Customers can cancel on the web app, and RockServ can when a business did
   // not turn up. Absent on older ones, which only a business could cancel.

@@ -9,6 +9,7 @@
 import Stripe from 'https://esm.sh/stripe@17.7.0?target=deno';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { emailAgreement } from '../_shared/agreements.ts';
+import { raiseAlert } from '../_shared/alerts.ts';
 import { notifyAdmins, notifyUser } from '../_shared/notify.ts';
 import { refundInFull } from '../_shared/refund-in-full.ts';
 
@@ -115,14 +116,6 @@ async function noteWhenAvailable(admin: any, intent: Stripe.PaymentIntent, payme
     console.error('could not find out when a payment will be available', intent.id, err);
     return null;
   }
-}
-
-/** A money problem somebody on the team has to deal with. Raised once, however often Stripe says it. */
-async function raiseAlert(admin: any, key: string, title: string, body: string, requestId: string | null) {
-  const { error } = await admin.from('admin_alerts').insert({ key, title, body, request_id: requestId });
-  if (error?.code === '23505') return;
-  if (error) throw error;
-  await notifyAdmins(admin, title, body, { requestId, event: 'admin_alert' });
 }
 
 /** The payment a Stripe charge belongs to, with enough about the job to name it. */

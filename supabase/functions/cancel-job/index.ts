@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
 
     const { data: request, error: requestError } = await admin
       .from('service_requests')
-      .select('id, listing_id, status, cancelled_at')
+      .select('id, listing_id, status, cancelled_at, quote_accepted')
       .eq('id', requestId)
       .maybeSingle();
     if (requestError) throw requestError;
@@ -67,7 +67,8 @@ Deno.serve(async (req) => {
     if (request.cancelled_at) {
       return jsonResponse({ ok: true, alreadyCancelled: true }, 200);
     }
-    if (request.status !== 'accepted') {
+    // A quote accepted before that also accepted the job can still say pending.
+    if (request.status !== 'accepted' && !(request.status === 'pending' && request.quote_accepted)) {
       return jsonResponse({ error: 'Only a job you have accepted and not finished can be cancelled.' }, 409);
     }
 
@@ -105,7 +106,7 @@ Deno.serve(async (req) => {
       .from('service_requests')
       .update({ status: 'declined', cancelled_at: new Date().toISOString(), cancelled_by: 'business', deposit_paid_at: null })
       .eq('id', requestId)
-      .eq('status', 'accepted')
+      .in('status', ['pending', 'accepted'])
       .select('id');
     if (cancelError) throw cancelError;
     if (!cancelled?.length) {

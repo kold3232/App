@@ -117,7 +117,7 @@ export default function EarningsScreen() {
           const outstanding = Math.max(0, request.jobValue - depositAmountPaid);
           const remainingCommission = Math.max(0, (request.commission ?? 0) - paid.reduce((s, p) => s + p.commission, 0));
           awaiting = Math.max(0, Math.round((outstanding - remainingCommission) * 100) / 100);
-          state = 'awaiting';
+          state = outstanding > 0 ? 'awaiting' : 'paid';
         } else if (balancePaid) {
           state = 'paid';
         } else if (request.depositAmount && !depositPaid) {

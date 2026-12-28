@@ -246,6 +246,9 @@ export default function DashboardScreen() {
     if (r.cancelledAt) return { icon: 'close-circle-outline', text: r.cancelledBy === 'customer' ? 'The customer cancelled' : r.cancelledBy === 'admin' ? 'Cancelled by RockServ' : 'You cancelled this job', tone: colors.danger };
     if (r.status === 'declined') return { icon: 'close-circle-outline', text: 'Declined', tone: colors.danger };
     if (r.status === 'completed') return { icon: 'checkmark-circle-outline', text: 'Finished', tone: colors.success };
+    if (r.shareAskedAt && !r.shareSettledAt) {
+      return { icon: 'alert-circle-outline', text: 'Customer is cancelling. Email support what is fair', tone: colors.danger };
+    }
     if (awaitingDeposit(r)) {
       return {
         icon: 'hourglass-outline',
