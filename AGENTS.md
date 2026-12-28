@@ -34,8 +34,8 @@ This repository holds the only copy of the app. The same `src/` makes the
 iPhone app and the web app.
 
 - The marketing pages are in `marketing/`. `website/` is something else; leave it.
-- `node scripts/build-site.js` builds the whole site into `web-build/`. Netlify
-  runs the same command.
+- `node scripts/build-site.js` builds the whole site into `web-build/`. Merging
+  runs the same command and sends the result to Netlify, if anything changed.
 - Do not add scripts to `package.json`, or edit `app.json`, `eas.json` or
   `.gitignore`, for the website's sake. That changes the iPhone app's build
   number, and updates stop reaching phones until a new App Store release.

@@ -1,12 +1,14 @@
 name: Deploy
 
 # Merging into main puts it live: the database first, then the server functions,
-# then the app on people's phones. The checks run again beforehand, and if they
+# then the app on people's phones and the website. The checks run again beforehand, and if they
 # fail nothing is touched.
 #
-# Needs two repository secrets:
+# Needs three repository secrets:
 #   SUPABASE_ACCESS_TOKEN   supabase.com/dashboard/account/tokens
 #   EXPO_TOKEN              expo.dev/settings/access-tokens
+#   NETLIFY_AUTH_TOKEN      app.netlify.com/user/applications, from whoever owns
+#                           the RockServ site there
 #
 # To undo a change: open its pull request, press Revert, and merge that.
 
@@ -88,3 +90,33 @@ jobs:
       - run: npm install --global eas-cli@28.5.0
       - run: .github/scripts/send-app.sh
       - run: echo "Sent. Phones pick it up the second time the app is opened." >> "$GITHUB_STEP_SUMMARY"
+
+  website:
+    name: Website
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+    steps:
+      - name: Make sure the key is there
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ]; then
+            echo "::error::The secret NETLIFY_AUTH_TOKEN is missing. Add it under Settings > Secrets and variables > Actions, then press Re-run jobs."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+        env:
+          NETLIFY_AUTH_TOKEN: ''
+      - run: node scripts/build-site.js
+        env:
+          NETLIFY_AUTH_TOKEN: ''
+      - run: npm install --global netlify-cli@27.33.0
+        env:
+          NETLIFY_AUTH_TOKEN: ''
+      - run: node .github/scripts/publish-website.mjs
