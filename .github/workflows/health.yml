@@ -81,3 +81,8 @@ jobs:
         run: |
           supabase link --project-ref fdrzrngfvwavutmdluud
           node .github/scripts/compare-live.mjs
+      # The rates RockServ charges, which anybody using the app can already read.
+      - name: Commission settings
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase db query --remote --read-only "select * from public.app_settings"
