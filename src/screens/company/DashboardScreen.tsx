@@ -225,7 +225,7 @@ export default function DashboardScreen() {
 
   /** The one line under the customer's name: what this job is waiting on. */
   function summaryLine(r: ServiceRequest): { icon: keyof typeof Ionicons.glyphMap; text: string; tone: string } {
-    if (r.cancelledAt) return { icon: 'close-circle-outline', text: 'You cancelled this job', tone: colors.danger };
+    if (r.cancelledAt) return { icon: 'close-circle-outline', text: r.cancelledBy === 'customer' ? 'The customer cancelled' : r.cancelledBy === 'admin' ? 'Cancelled by RockServ' : 'You cancelled this job', tone: colors.danger };
     if (r.status === 'declined') return { icon: 'close-circle-outline', text: 'Declined', tone: colors.danger };
     if (r.status === 'completed') return { icon: 'checkmark-circle-outline', text: 'Finished', tone: colors.success };
     if (awaitingDeposit(r)) {

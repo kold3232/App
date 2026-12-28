@@ -54,7 +54,7 @@ export function JobPaymentBar({
 
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
-  const refundedDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'refunded');
+  const refunded = payments.filter((p) => p.status === 'refunded').reduce((sum, p) => sum + p.amount, 0);
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
@@ -119,10 +119,10 @@ export function JobPaymentBar({
 
   // Nothing more to pay or ask for once a job is off.
   if (request.status === 'declined') {
-    if (!refundedDeposit) return null;
+    if (refunded === 0) return null;
     return (
       <View style={styles.bar}>
-        <Row icon="return-down-back-outline" tone="info" label={`${money(refundedDeposit.amount)} deposit refunded in full`} />
+        <Row icon="return-down-back-outline" tone="info" label={`${money(refunded)} refunded in full`} />
       </View>
     );
   }
