@@ -1,10 +1,11 @@
 // Builds the whole RockServ website in one go: the marketing pages
 // (marketing/) with the web app added under /app.
 //
-//   node scripts/build-site.js      ->  web-build/   (what Netlify publishes)
+//   node scripts/build-site.js      ->  web-build/
 //
-// Netlify runs this on every push to the branch it is linked to. It works the
-// same on a Windows PC, so the result can be checked locally first.
+// Merging into main runs this and sends the result to Netlify (see
+// .github/scripts/publish-website.mjs). It works the same on a Windows PC, so
+// the result can be checked locally first.
 //
 // It is run directly, not through a package.json script, and it writes to a
 // folder .gitignore already lists: editing either of those files changes the
@@ -83,6 +84,23 @@ fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(website, out, { recursive: true });
 fs.rmSync(path.join(out, 'app'), { recursive: true, force: true });
 fs.cpSync(path.join(root, 'dist'), path.join(out, 'app'), { recursive: true });
+
+// The app's icon fonts come out in a folder called node_modules, which Netlify's
+// upload tool skips without saying so. Every icon would be missing.
+const appOut = path.join(out, 'app');
+if (fs.existsSync(path.join(appOut, 'assets', 'node_modules'))) {
+  fs.renameSync(path.join(appOut, 'assets', 'node_modules'), path.join(appOut, 'assets', 'vendor'));
+  for (const name of fs.readdirSync(appOut, { recursive: true })) {
+    const file = path.join(appOut, name);
+    if (!/\.(js|html|css|json)$/.test(file) || !fs.statSync(file).isFile()) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    if (text.includes('assets/node_modules/')) fs.writeFileSync(file, text.replaceAll('assets/node_modules/', 'assets/vendor/'));
+  }
+}
+if (fs.readdirSync(out, { recursive: true }).some((f) => f.split(path.sep).includes('node_modules'))) {
+  console.error('Something is still in a node_modules folder, and Netlify would leave it out.');
+  process.exit(1);
+}
 
 // 3. Security headers and the /app fallback, added to whatever the marketing
 // site already has. Netlify only reads these two files from the site root.
