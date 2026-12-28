@@ -1,7 +1,8 @@
 name: Health check
 
 # Looks at the live project and changes nothing: is every database change in,
-# are the server functions there, are the timers running, are there backups.
+# are the server functions there, are the timers running, are there backups,
+# and is the live database built the way this repository says.
 # Runs after every Deploy, and by hand from the Actions tab.
 
 on:
@@ -45,3 +46,38 @@ jobs:
       - name: Backups
         if: always()
         run: supabase backups list --remote="$PROJECT"
+
+  # Builds a fresh copy of the database from this repository, then compares how
+  # it is built with the live one. Reads structure only, never anybody's data.
+  match:
+    name: Does the live database match the repository
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: throwaway
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: throwaway
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --global supabase@3.5.0
+      - name: Build a fresh copy
+        run: supabase/tests/run.sh
+      - name: Compare
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          supabase link --project-ref fdrzrngfvwavutmdluud
+          node .github/scripts/compare-live.mjs
