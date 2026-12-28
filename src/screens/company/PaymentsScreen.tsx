@@ -105,7 +105,7 @@ export default function PaymentsScreen() {
           <Step
             icon="shield-outline"
             title="Ask for a deposit if you want one"
-            body="Optional, and it comes off the final bill rather than being extra. Useful when you are buying materials up front."
+            body="Optional, on quotes of £250 or more, and up to 25% of the quote. It comes off the final bill rather than being extra."
           />
           <Step
             icon="hammer-outline"

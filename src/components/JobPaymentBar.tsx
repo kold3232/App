@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { ChatMessageSender, JobPayment, ServiceRequest } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { confirmAction, notify } from '../utils/alert';
-import { MIN_CARD_PAYMENT, tooSmallToCharge } from '../utils/money';
+import { MIN_CARD_PAYMENT, maxDeposit, tooSmallToCharge } from '../utils/money';
 import { Button } from './ui';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
@@ -58,6 +58,7 @@ export function JobPaymentBar({
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
+  const depositLimit = maxDeposit(request.quotedAmount ?? 0);
   const balanceDue = request.jobValue ? Math.max(0, request.jobValue - (paidDeposit?.amount ?? 0)) : 0;
 
   async function handlePay(kind: 'deposit' | 'final') {
@@ -79,13 +80,17 @@ export function JobPaymentBar({
   }
 
   async function handleRequestDeposit() {
-    const amount = parseFloat(depositInput);
+    const amount = parseFloat(depositInput.replace(/[£,\s]/g, ''));
     if (!amount || amount <= 0) {
       notify('Enter an amount', 'Type how much deposit you need before the job starts.');
       return;
     }
     if (amount < MIN_CARD_PAYMENT) {
       notify('Too small to charge', tooSmallToCharge('a deposit'));
+      return;
+    }
+    if (amount > depositLimit) {
+      notify('Too much for a deposit', `You can ask for up to 25% of the quote, so ${money(depositLimit)} on this job.`);
       return;
     }
     setBusy(true);
@@ -243,14 +248,14 @@ export function JobPaymentBar({
         </View>
       )}
 
-      {!paidDeposit && depositDue === 0 && request.quoteAccepted && request.status !== 'completed' && (
+      {!paidDeposit && depositDue === 0 && depositLimit > 0 && request.quoteAccepted && request.status !== 'completed' && (
         showDepositForm ? (
           <View>
             <TextInput
               style={styles.input}
               value={depositInput}
               onChangeText={setDepositInput}
-              placeholder={`Deposit amount (£) — job is ${money(total)}`}
+              placeholder={`Deposit, up to ${money(depositLimit)}`}
               placeholderTextColor={colors.textFaint}
               selectionColor={colors.primary}
               keyboardType="decimal-pad"
