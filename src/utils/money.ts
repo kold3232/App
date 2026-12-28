@@ -25,3 +25,15 @@ export const maxDeposit = (quote: number) =>
 /** The same sentence wherever a figure is too small to charge. */
 export const tooSmallToCharge = (noun: string) =>
   `Card payments have to be at least ${formatMoney(MIN_CARD_PAYMENT)}, so ${noun} cannot be less than that.`;
+
+/**
+ * When a business can expect the money. Stripe says when it can send it, not
+ * when a particular bank will show it, so that is all this promises.
+ */
+export function bankDate(availableOn?: string): string | undefined {
+  if (!availableOn) return undefined;
+  const at = new Date(availableOn);
+  if (at.getTime() <= Date.now()) return 'Stripe has it ready to send to your bank.';
+  const day = at.toLocaleDateString('en-GB', { timeZone: 'Europe/Gibraltar', weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  return `Stripe can send it to your bank from ${day}.`;
+}

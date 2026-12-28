@@ -1,10 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { ChatMessageSender, JobPayment, ServiceRequest } from '../types';
 import { colors, radius, spacing } from '../theme';
 import { confirmAction, notify } from '../utils/alert';
+import { bankDate } from '../utils/money';
 import { Button } from './ui';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
@@ -68,6 +69,12 @@ export function JobPaymentBar({
   const paidDeposit = payments.find((p) => p.kind === 'deposit' && p.status === 'paid');
   const paidFinal = payments.find((p) => p.kind === 'final' && p.status === 'paid');
   const refunded = payments.filter((p) => p.status === 'refunded').reduce((sum, p) => sum + p.amount, 0);
+  const partRefund = (p: JobPayment) => (p.status === 'paid' && p.refundedAmount > 0 ? `${money(p.refundedAmount)} of it has been refunded.` : undefined);
+  // The business's side: what went back, then when to expect the rest.
+  const whenItArrives = (p: JobPayment) =>
+    [partRefund(p), p.disputeStatus === 'open' ? "The customer's bank is questioning this payment. RockServ is dealing with it." : undefined, bankDate(p.availableOn)]
+      .filter(Boolean)
+      .join(' ') || undefined;
 
   const total = request.jobValue ?? request.quotedAmount ?? 0;
   const depositDue = request.depositAmount ?? 0;
@@ -127,10 +134,10 @@ export function JobPaymentBar({
             icon="checkmark-circle"
             tone="good"
             label={`Deposit paid — ${money(paidDeposit.amount)}`}
-            detail={paidFinal ? undefined : `Comes off the ${money(total)} total.`}
+            detail={partRefund(paidDeposit) ?? (paidFinal ? undefined : `Comes off the ${money(total)} total.`)}
           />
         )}
-        {paidFinal && <Row icon="checkmark-circle" tone="good" label="Paid in full" />}
+        {paidFinal && <Row icon="checkmark-circle" tone="good" label="Paid in full" detail={partRefund(paidFinal)} />}
 
         {confirming && (canPayDeposit || canPayBalance) && (
           <Row icon="hourglass-outline" tone="info" label="Payment sent" detail="Waiting a moment for Stripe to confirm it." />
@@ -204,7 +211,7 @@ export function JobPaymentBar({
     <View style={styles.bar}>
       {paidDeposit && (
         <View style={styles.paidRow}>
-          <Row icon="checkmark-circle" tone="good" label={`Deposit paid — ${money(paidDeposit.amount)}`} />
+          <Row icon="checkmark-circle" tone="good" label={`Deposit paid — ${money(paidDeposit.amount)}`} detail={whenItArrives(paidDeposit)} />
           <Pressable onPress={() => handleRefund(paidDeposit)} disabled={busy} hitSlop={8}>
             <Text style={styles.refundLink}>Refund</Text>
           </Pressable>
@@ -212,7 +219,7 @@ export function JobPaymentBar({
       )}
       {paidFinal && (
         <View style={styles.paidRow}>
-          <Row icon="checkmark-circle" tone="good" label={`Paid in full — ${money(paidFinal.amount)}`} />
+          <Row icon="checkmark-circle" tone="good" label={`Paid in full — ${money(paidFinal.amount)}`} detail={whenItArrives(paidFinal)} />
           <Pressable onPress={() => handleRefund(paidFinal)} disabled={busy} hitSlop={8}>
             <Text style={styles.refundLink}>Refund</Text>
           </Pressable>

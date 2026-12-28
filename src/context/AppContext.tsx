@@ -13,6 +13,7 @@ import { registerForPushNotifications, sendPushForEvent, unregisterPushToken } f
 import { notify as notifyAlert } from '../utils/alert';
 import { colorFromId } from '../utils/color';
 import {
+  AdminAlert,
   AdminBusiness,
   Agreement,
   AdminListing,
@@ -315,6 +316,8 @@ type AppContextValue = {
   fetchMyReports: () => Promise<JobReport[]>;
   // Admin: reports and vetting.
   fetchOpenReports: () => Promise<JobReport[]>;
+  fetchAdminAlerts: () => Promise<AdminAlert[]>;
+  closeAdminAlert: (key: string) => Promise<{ error?: string }>;
   resolveReport: (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => Promise<{ error?: string; strikes?: number; suspended?: boolean }>;
   setVettingWaived: (businessId: string, waived: boolean) => Promise<{ error?: string }>;
   setDocumentExpiry: (documentId: string, expiresOn: string | null) => Promise<{ error?: string }>;
@@ -1418,7 +1421,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     for (let i = 0; i < requestIds.length; i += 200) {
       const { data } = await supabase
         .from('job_payments')
-        .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at')
+        .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at, refunded_amount, available_on, dispute_status')
         .in('request_id', requestIds.slice(i, i + 200));
       (data ?? []).forEach((row: any) => {
         const payment: JobPayment = {
@@ -1431,6 +1434,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           createdAt: row.created_at,
           paidAt: row.paid_at ?? undefined,
           refundedAt: row.refunded_at ?? undefined,
+          refundedAmount: Number(row.refunded_amount ?? 0),
+          availableOn: row.available_on ?? undefined,
+          disputeStatus: row.dispute_status ?? undefined,
         };
         byRequest.set(row.request_id, [...(byRequest.get(row.request_id) ?? []), payment]);
       });
@@ -1441,7 +1447,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const fetchJobPayments = useCallback(async (requestId: string): Promise<JobPayment[]> => {
     const { data, error } = await supabase
       .from('job_payments')
-      .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at')
+      .select('id, request_id, kind, amount, commission, status, created_at, paid_at, refunded_at, refunded_amount, available_on, dispute_status')
       .eq('request_id', requestId)
       .order('created_at', { ascending: true });
     if (error || !data) return [];
@@ -1455,6 +1461,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createdAt: row.created_at,
       paidAt: row.paid_at ?? undefined,
       refundedAt: row.refunded_at ?? undefined,
+      refundedAmount: Number(row.refunded_amount ?? 0),
+      availableOn: row.available_on ?? undefined,
+      disputeStatus: row.dispute_status ?? undefined,
     }));
   }, []);
 
@@ -1495,8 +1504,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // screen catch up, and it is safe if the webhook has not landed yet
       // because the job simply still reads as unpaid.
       await refreshRequests();
-      // The server tells the business about a deposit, once Stripe has said so.
-      if (kind === 'final') void sendPushForEvent(requestId, 'job_paid');
+      // The server tells the business, once Stripe has said it was paid.
       return {};
     },
     [initPaymentSheet, presentPaymentSheet, refreshRequests]
@@ -2568,6 +2576,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return data.map(mapReportRow);
   }, []);
 
+  const fetchAdminAlerts = useCallback(async (): Promise<AdminAlert[]> => {
+    const { data } = await supabase
+      .from('admin_alerts')
+      .select('key, title, body, created_at')
+      .is('resolved_at', null)
+      .order('created_at', { ascending: true });
+    return (data ?? []).map((row) => ({ key: row.key, title: row.title, body: row.body, createdAt: row.created_at }));
+  }, []);
+
+  const closeAdminAlert = useCallback(async (key: string): Promise<{ error?: string }> => {
+    const { error } = await supabase.from('admin_alerts').update({ resolved_at: new Date().toISOString() }).eq('key', key);
+    return error ? { error: saveError(error) } : {};
+  }, []);
+
   const fetchOpenReports = useCallback(async (): Promise<JobReport[]> => {
     const { data, error } = await supabase
       .from('job_reports')
@@ -3199,6 +3221,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reportJob,
       fetchMyReports,
       fetchOpenReports,
+      fetchAdminAlerts,
+      closeAdminAlert,
       resolveReport,
       setVettingWaived,
       setDocumentExpiry,
@@ -3348,6 +3372,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reportJob,
       fetchMyReports,
       fetchOpenReports,
+      fetchAdminAlerts,
+      closeAdminAlert,
       resolveReport,
       setVettingWaived,
       setDocumentExpiry,

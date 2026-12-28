@@ -10,6 +10,7 @@ import { COMMISSION_FREE_AT_LAUNCH, useApp } from '../../context/AppContext';
 import { CommissionSummary, JobPayment, ServiceRequest } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { bankDate } from '../../utils/money';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
 
@@ -17,6 +18,8 @@ type Line = {
   request: ServiceRequest;
   received: number;
   awaiting: number;
+  // The latest day Stripe will have some of it ready to send on.
+  availableOn?: string;
   state: 'paid' | 'awaiting' | 'deposit' | 'none';
 };
 
@@ -95,7 +98,9 @@ export default function EarningsScreen() {
         const paid = (payments.get(request.id) ?? []).filter((p) => p.status === 'paid');
         // What actually reaches the business: what the customer paid, less the
         // commission taken out of that same payment.
-        const received = paid.reduce((sum, p) => sum + (p.amount - p.commission), 0);
+        // A part refund takes back the same share of the commission.
+        const received = paid.reduce((sum, p) => sum + (p.amount - p.commission) * (1 - p.refundedAmount / p.amount), 0);
+        const availableOn = paid.map((p) => p.availableOn).filter((d): d is string => !!d).sort().pop();
 
         const depositPaid = paid.some((p) => p.kind === 'deposit');
         const balancePaid = paid.some((p) => p.kind === 'final');
@@ -127,7 +132,7 @@ export default function EarningsScreen() {
           state = 'deposit';
         }
 
-        return { request, received, awaiting, state };
+        return { request, received, awaiting, state, availableOn };
       })
       .filter((l) => l.received > 0 || l.awaiting > 0)
       .sort((a, b) => {
@@ -204,7 +209,7 @@ export default function EarningsScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.payoutTitle}>{opening ? 'Opening…' : 'View payouts on Stripe'}</Text>
                   <Text style={styles.payoutBody}>
-                    When the money reaches your bank, and your payout schedule. RockServ can't see that.
+                    When money reached your bank, and your payout schedule.
                   </Text>
                 </View>
                 <Ionicons name="open-outline" size={16} color={colors.textFaint} />
@@ -251,6 +256,7 @@ export default function EarningsScreen() {
                   </View>
                 )}
               </View>
+              {item.received > 0 && bankDate(item.availableOn) && <Text style={styles.bankDate}>{bankDate(item.availableOn)}</Text>}
             </Card>
           );
         }}
@@ -296,6 +302,7 @@ const styles = StyleSheet.create({
   },
   amountLabel: { fontSize: 11, color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.3 },
   amountValue: { fontSize: 15, fontWeight: '700', marginTop: 2 },
+  bankDate: { fontSize: 12, color: colors.textMuted, marginTop: spacing.sm },
   badge: { paddingVertical: 5, paddingHorizontal: 10, borderRadius: radius.pill },
   badgeText: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.2 },
 });
