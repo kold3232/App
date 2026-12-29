@@ -9,18 +9,19 @@ select test.ok('a business can see its own account', public.commission_summary()
 select test.refused('but not another business''s', $$select public.commission_summary(test.who('painter'))$$);
 update public.businesses set commission_rate = 0, commission_free_until = now() + interval '9 years' where id = test.who('plumber');
 select test.ok('or set its own rate', (select commission_rate is null and commission_free_until is null from public.businesses where id = test.who('plumber')));
-update public.app_settings set commission_off = false;
-select test.ok('or anybody else''s', (select commission_off from public.app_settings));
+update public.app_settings set commission_rate_low = 0;
+select test.ok('or anybody else''s', (select commission_rate_low = 0.10 from public.app_settings));
 
 select set_config('request.jwt.claim.sub', '', true), set_config('role', 'anon', true);
 select test.refused('nobody can look up a business without signing in', $$select public.commission_summary('b0000000-0000-0000-0000-000000000001')$$);
 select test.refused('or its rates', $$select public.commission_plan('b0000000-0000-0000-0000-000000000001')$$);
 
--- Once commission is switched on, the plans take over.
+-- Once the app has launched and the free month is over, the plans take over.
 select test.login('admin');
-update public.app_settings set commission_off = false;
+update public.app_settings set launch_date = '2020-01-01';
 select test.server();
-select test.ok('switching it on uses the rates: 10% to £1,000, then 5%', public.commission_for('d0000000-0000-0000-0000-000000000001', 2000) = 150);
+update public.businesses set approved_at = '2020-01-01';
+select test.ok('after the free month it uses the rates: 10% to £1,000, then 5%', public.commission_for('d0000000-0000-0000-0000-000000000001', 2000) = 150);
 
 -- Chat read markers and reports
 select test.login('ana');

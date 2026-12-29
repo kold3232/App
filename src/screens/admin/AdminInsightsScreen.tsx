@@ -3,9 +3,10 @@ import React, { useCallback, useMemo } from 'react';
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
-import { COMMISSION_FREE_AT_LAUNCH, useApp } from '../../context/AppContext';
+import { useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
+import { isDay, longDay } from '../../utils/commission';
 
 // A business that takes a lot of enquiries and logs almost no completions is
 // either bad at closing or doing the work off-platform. This cannot tell the
@@ -144,7 +145,7 @@ export default function AdminInsightsScreen() {
       <Text style={styles.title}>Insights</Text>
       <Text style={styles.subtitle}>Basic analytics across the platform</Text>
 
-      {!COMMISSION_FREE_AT_LAUNCH && <LaunchOfferCard />}
+      <LaunchDateCard />
 
       <View style={styles.statGrid}>
         <Card style={styles.statCard}>
@@ -161,7 +162,7 @@ export default function AdminInsightsScreen() {
         </Card>
         <Card style={styles.statCard}>
           <Text style={styles.statValue}>£{stats.commissionOwed.toFixed(0)}</Text>
-          <Text style={styles.statLabel}>Commission owed</Text>
+          <Text style={styles.statLabel}>Commission to come</Text>
         </Card>
       </View>
 
@@ -301,60 +302,62 @@ const styles = StyleSheet.create({
 });
 
 /**
- * The commission-free launch period from the business agreement: no
- * commission on jobs requested before this date. Kept in the database so the
- * app, the database and Stripe all use the same date.
+ * The day RockServ opens to customers. It starts everyone's free month, so
+ * until it is set nobody pays commission.
  */
-function LaunchOfferCard() {
-  const { fetchCommissionFreeUntil, setCommissionFreeUntil } = useApp();
+function LaunchDateCard() {
+  const { fetchLaunchDate, setLaunchDate } = useApp();
+  const [saved, setSaved] = React.useState<string | null | undefined>(undefined);
   const [value, setValue] = React.useState('');
-  const [state, setState] = React.useState<'loading' | 'ready' | 'no-sql'>('loading');
+  const [state, setState] = React.useState<'loading' | 'ready' | 'failed'>('loading');
   React.useEffect(() => {
-    fetchCommissionFreeUntil().then((iso) => {
-      if (iso === undefined) return setState('no-sql');
-      setValue(iso ? iso.slice(0, 10) : '');
+    fetchLaunchDate().then((day) => {
+      if (day === undefined) return setState('failed');
+      setSaved(day);
+      setValue(day ?? '');
       setState('ready');
     });
-  }, [fetchCommissionFreeUntil]);
+  }, [fetchLaunchDate]);
 
-  async function save() {
-    const v = value.trim();
-    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) {
-      notify('Check the date', 'Use the format 2027-02-28, or leave it blank for no free period.');
+  function save() {
+    const day = value.trim();
+    if (day && !isDay(day)) {
+      notify('Check the date', 'Type it like 2027-01-15.');
       return;
     }
-    // End of that day, Gibraltar time is close enough to UTC midnight +1.
-    const iso = v ? new Date(`${v}T23:59:59Z`).toISOString() : null;
-    const { error } = await setCommissionFreeUntil(iso);
-    if (error) notify('Not saved', error);
-    else notify('Saved', v ? `Jobs requested up to ${v} pay no commission.` : 'No commission-free period is set.');
+    confirmAction(
+      day ? `Launch on ${longDay(day)}?` : 'Take the launch date away?',
+      day
+        ? 'Businesses approved by then get a free month from that day. Commission starts by itself after it.'
+        : 'Nobody will pay commission on quotes accepted until you set it again.',
+      'Save',
+      async () => {
+        const { error } = await setLaunchDate(day || null);
+        if (error) return notify('Not saved', error);
+        setSaved(day || null);
+        notify('Saved', day ? `RockServ launches on ${longDay(day)}.` : 'There is no launch date.');
+      }
+    );
   }
 
   return (
     <Card style={{ marginBottom: spacing.md }}>
-      <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>Launch offer: commission-free until</Text>
-      <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>
-        {state === 'no-sql'
+      <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>Launch date</Text>
+      <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4, lineHeight: 18 }}>
+        {state === 'failed'
           ? 'Could not load this. Try again in a moment.'
-          : 'Jobs requested before the end of this date pay no commission. Leave blank for none.'}
+          : saved
+            ? `${longDay(saved)}. Each business has a free month from then, or from when it is approved if that is later.`
+            : 'Not set, so nobody pays commission. Set it on launch day to start the free month.'}
       </Text>
       {state === 'ready' && (
         <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm, alignItems: 'center' }}>
           <TextInput
             value={value}
             onChangeText={setValue}
-            placeholder="2027-02-28"
+            placeholder="e.g. 2027-01-15"
             placeholderTextColor={colors.textFaint}
-            style={{
-              flex: 1,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: radius.md,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              fontSize: 15,
-              color: colors.text,
-            }}
+            style={{ flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: colors.text }}
           />
           <View style={{ width: 110 }}>
             <Button title="Save" variant="outline" onPress={save} />

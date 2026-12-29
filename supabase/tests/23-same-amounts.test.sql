@@ -21,7 +21,8 @@ begin
 end $$;
 
 select test.server();
-update public.app_settings set commission_off = false where id = 1;
+update public.app_settings set launch_date = '2020-01-01';
+update public.businesses set approved_at = '2020-01-01';
 update public.service_requests set status = 'accepted', quoted_amount = 1500, quote_accepted = true, deposit_amount = 375, deposit_paid_at = now() where id = 'e0000000-0000-0000-0000-000000000003';
 insert into public.job_payments (request_id, kind, amount, commission, status, stripe_payment_intent_id) values ('e0000000-0000-0000-0000-000000000003', 'deposit', 375, 31.25, 'paid', 'pi_d');
 select test.agree('deposit paid', 1500, 375, 0, 1125, 125, 343.75, 1031.25);

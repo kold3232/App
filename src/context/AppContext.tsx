@@ -34,6 +34,7 @@ import {
   ChatMessageSender,
   Company,
   CompanyProfile,
+  CommissionPlan,
   CommissionSummary,
   JobReport,
   JobReportKind,
@@ -65,13 +66,6 @@ const STORAGE_KEYS = {
   hasAcceptedLegal: '@sortedforyou/hasAcceptedLegal',
   customerAccessGranted: '@sortedforyou/customerAccessGranted',
 };
-
-// Flat commission structure: 10% on jobs of £500 or less, 5% above £500.
-// At launch every business has its first month free, so nobody owes commission.
-// The server (create-job-payment) is what actually decides what is taken.
-export const COMMISSION_FREE_AT_LAUNCH = true;
-export const COMMISSION_RATE = (jobValue: number) =>
-  COMMISSION_FREE_AT_LAUNCH ? 0 : jobValue > 500 ? 0.05 : 0.1;
 
 // Where Supabase sends someone after they tap the reset link in their email.
 // Must also be listed under Authentication -> URL Configuration -> Redirect
@@ -306,11 +300,14 @@ type AppContextValue = {
   suspendBusiness: (id: string) => Promise<void>;
   reinstateBusiness: (id: string) => Promise<void>;
   addComplaintFlag: (id: string, note: string) => Promise<void>;
-  markCommissionPaid: (id: string) => Promise<void>;
-  fetchBusinessCommissionRate: (businessId: string) => Promise<number | null | undefined>;
-  setBusinessCommissionRate: (businessId: string, rate: number | null) => Promise<{ error?: string }>;
-  fetchCommissionFreeUntil: () => Promise<string | null | undefined>;
-  setCommissionFreeUntil: (iso: string | null) => Promise<{ error?: string }>;
+  fetchCommissionPlan: (businessId?: string) => Promise<CommissionPlan | null>;
+  setCommissionPlan: (
+    businessId: string,
+    plan: 'standard' | 'founder' | 'custom',
+    rates?: { low: number; high: number; until?: string }
+  ) => Promise<{ error?: string }>;
+  fetchLaunchDate: () => Promise<string | null | undefined>;
+  setLaunchDate: (day: string | null) => Promise<{ error?: string }>;
   // Round 9. Commission: a business's own summary (or any, for an admin), and Pay now.
   fetchCommissionSummary: (businessId?: string) => Promise<CommissionSummary | null>;
   // Customer: cancel, and report a no-show or a problem.
@@ -1311,16 +1308,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const completeRequest = useCallback(async (id: string, jobValue: number) => {
-    let commission = Math.round(jobValue * COMMISSION_RATE(jobValue) * 100) / 100;
     const { data: saved, error } = await supabase
       .from('service_requests')
-      .update({ status: 'completed', job_value: jobValue, commission, customer_confirmed: false })
+      .update({ status: 'completed', job_value: jobValue, customer_confirmed: false })
       .eq('id', id)
       .select('commission')
       .maybeSingle();
     if (error) return { error: saveError(error) };
-    // The database works out the real figure, so show what it saved.
-    if (saved?.commission != null) commission = Number(saved.commission);
+    // The database works out the commission.
+    const commission = Number(saved?.commission ?? 0);
     sendPushForEvent(id, 'job_completed');
     setRequests((prev) =>
       prev.map((r) =>
@@ -2343,7 +2339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshAdminBusinesses = useCallback(async () => {
     const BASE_COLUMNS =
       'id, name, email, phone, application_status, business_status, rejection_reason, created_at, verification_status, verification_note';
-    const [bizResult, { data: listingRows }, { data: reqRows }, { data: flagRows }, docResult, strikeResult, { data: feeRows }] =
+    const [bizResult, { data: listingRows }, { data: reqRows }, { data: flagRows }, docResult, strikeResult, { data: feeRows }, { data: freeRows }] =
       await Promise.all([
         supabase
           .from('businesses')
@@ -2355,6 +2351,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         supabase.from('business_documents').select('business_id, kind, status, expires_on'),
         supabase.from('job_reports').select('business_id').eq('kind', 'no_show').eq('status', 'upheld'),
         supabase.from('job_payments').select('request_id, kind, commission, commission_refunded').in('status', ['paid', 'refunded']),
+        supabase.from('job_commission_rates').select('request_id').eq('free', true),
       ]);
     let { data: bizRows, error: bizError } = bizResult as { data: any[] | null; error: any };
     if (bizError) {
@@ -2375,8 +2372,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // What was really taken out of each job's payments, less what went back.
     const feeByJob = new Map<string, number>();
     (feeRows ?? []).forEach((p) => feeByJob.set(p.request_id, (feeByJob.get(p.request_id) ?? 0) + Number(p.commission) - Number(p.commission_refunded)));
-    // Paid for, even if it was refunded since: nothing more is coming on these.
-    const settled = new Set((feeRows ?? []).filter((p) => p.kind === 'final').map((p) => p.request_id));
+    // Free, or paid for even if refunded since: nothing more is coming on these.
+    const settled = new Set([...(feeRows ?? []).filter((p) => p.kind === 'final'), ...(freeRows ?? [])].map((p) => p.request_id));
     const flagsByBusiness = flagRows ?? [];
     setAdminBusinesses(
       bizRows.map((b) => {
@@ -2495,40 +2492,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAdminBusinesses]
   );
 
-  /** A business's own rate, or null for the standard 10% / 5%. Undefined if it could not be read. */
-  const fetchBusinessCommissionRate = useCallback(async (businessId: string): Promise<number | null | undefined> => {
-    const { data, error } = await supabase
-      .from('businesses')
-      .select('commission_rate')
-      .eq('id', businessId)
-      .maybeSingle();
-    if (error || !data) return undefined;
-    return data.commission_rate == null ? null : Number(data.commission_rate);
+  /** What a business pays, and when it changes. Without an id, the signed-in business's own. */
+  const fetchCommissionPlan = useCallback(async (businessId?: string): Promise<CommissionPlan | null> => {
+    const { data, error } = await supabase.rpc('commission_plan', businessId ? { p_business_id: businessId } : {});
+    if (error || !data) return null;
+    const d = data as any;
+    return {
+      rateLow: Number(d.rate_low),
+      rateHigh: Number(d.rate_high),
+      threshold: Number(d.threshold),
+      isStandard: !!d.is_standard,
+      founder: !!d.founder,
+      planUntil: d.plan_until ?? undefined,
+      launched: !!d.launched,
+      launchDate: d.launch_date ?? undefined,
+      freeUntil: d.free_until ?? undefined,
+      ownFreeUntil: d.own_free_until ?? undefined,
+      founders: d.founders == null ? undefined : Number(d.founders),
+    };
   }, []);
 
-  const setBusinessCommissionRate = useCallback(
-    async (businessId: string, rate: number | null): Promise<{ error?: string }> => {
-      const { error } = await supabase.from('businesses').update({ commission_rate: rate }).eq('id', businessId);
-      if (error) return { error: saveError(error) };
-      return {};
+  const setCommissionPlan = useCallback(
+    async (businessId: string, plan: 'standard' | 'founder' | 'custom', rates?: { low: number; high: number; until?: string }): Promise<{ error?: string }> => {
+      const { error } = await supabase.rpc('set_commission_plan', {
+        p_business: businessId,
+        p_plan: plan,
+        p_rate_low: rates?.low ?? null,
+        p_rate_high: rates?.high ?? null,
+        p_until: rates?.until ?? null,
+      });
+      return error ? { error: saveError(error) } : {};
     },
     []
   );
 
-  /** ISO date jobs must be requested before to be commission-free, or null. Undefined if not set up yet. */
-  const fetchCommissionFreeUntil = useCallback(async (): Promise<string | null | undefined> => {
-    const { data, error } = await supabase.from('app_settings').select('commission_free_until').eq('id', 1).maybeSingle();
+  /** The day RockServ opened to customers, null if it has not. Undefined if it could not be read. */
+  const fetchLaunchDate = useCallback(async (): Promise<string | null | undefined> => {
+    const { data, error } = await supabase.from('app_settings').select('launch_date').eq('id', 1).maybeSingle();
     if (error || !data) return undefined;
-    return data.commission_free_until ?? null;
+    return data.launch_date ?? null;
   }, []);
 
-  const setCommissionFreeUntil = useCallback(async (iso: string | null): Promise<{ error?: string }> => {
+  const setLaunchDate = useCallback(async (day: string | null): Promise<{ error?: string }> => {
     const { error } = await supabase
       .from('app_settings')
-      .update({ commission_free_until: iso, updated_at: new Date().toISOString() })
+      .update({ launch_date: day, updated_at: new Date().toISOString() })
       .eq('id', 1);
-    if (error) return { error: saveError(error) };
-    return {};
+    return error ? { error: saveError(error) } : {};
   }, []);
 
 
@@ -2539,8 +2549,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (error || !data) return null;
     const d = data as any;
     return {
-      rate: d.rate == null ? null : Number(d.rate),
-      freeUntil: d.free_until ?? null,
       dueSince: d.due_since ?? null,
       paused: !!d.paused,
       owed: Number(d.owed ?? 0),
@@ -2551,7 +2559,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         owed: Number(i.owed ?? 0),
         listingName: i.listing_name ?? undefined,
       })),
-      ownFreeUntil: d.own_free_until ?? null,
       listings: ((d.listings ?? []) as any[]).map((l) => ({
         id: l.id,
         name: l.name ?? '',
@@ -2732,7 +2739,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
 
   const setListingCommissionRate = useCallback(async (listingId: string, rate: number | null) => {
-    const { error } = await supabase.from('business_listings').update({ commission_rate: rate }).eq('id', listingId);
+    // One rate for the whole job, however big.
+    const { error } = await supabase.from('business_listings').update({ commission_rate: rate, commission_rate_high: rate }).eq('id', listingId);
     return error ? { error: saveError(error) } : {};
   }, []);
 
@@ -2740,31 +2748,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.from('businesses').update({ commission_free_until: iso }).eq('id', businessId);
     return error ? { error: saveError(error) } : {};
   }, []);
-
-  const markCommissionPaid = useCallback(
-    async (id: string) => {
-      const { data: listingRows } = await supabase.from('business_listings').select('id').eq('business_id', id);
-      const listingIds = (listingRows ?? []).map((l) => l.id);
-      if (listingIds.length > 0) {
-        await supabase
-          .from('service_requests')
-          .update({ commission_paid: true })
-          .in('listing_id', listingIds)
-          .eq('status', 'completed')
-          .eq('commission_paid', false);
-      }
-      // Settled by hand (cash, bank transfer): clear the due date and lift a
-      // commission pause.
-      await supabase.from('businesses').update({ commission_due_since: null }).eq('id', id);
-      await supabase
-        .from('businesses')
-        .update({ business_status: 'active' })
-        .eq('id', id)
-        .eq('paused_reason', 'commission');
-      refreshAdminBusinesses();
-    },
-    [refreshAdminBusinesses]
-  );
 
   // --- Multi-account: manager side -----------------------------------------
 
@@ -3294,11 +3277,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       suspendBusiness,
       reinstateBusiness,
       addComplaintFlag,
-      markCommissionPaid,
-      fetchBusinessCommissionRate,
-      setBusinessCommissionRate,
-      fetchCommissionFreeUntil,
-      setCommissionFreeUntil,
+      fetchCommissionPlan,
+      setCommissionPlan,
+      fetchLaunchDate,
+      setLaunchDate,
       fetchCommissionSummary,
       cancelRequest,
       reportJob,
@@ -3450,11 +3432,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       suspendBusiness,
       reinstateBusiness,
       addComplaintFlag,
-      markCommissionPaid,
-      fetchBusinessCommissionRate,
-      setBusinessCommissionRate,
-      fetchCommissionFreeUntil,
-      setCommissionFreeUntil,
+      fetchCommissionPlan,
+      setCommissionPlan,
+      fetchLaunchDate,
+      setLaunchDate,
       fetchCommissionSummary,
       cancelRequest,
       reportJob,

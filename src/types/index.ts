@@ -460,16 +460,31 @@ export type JobReport = {
 };
 
 // What the business's "Your commission" card and the admin page show.
+/** What a business pays RockServ on a job, and when that changes. */
+export type CommissionPlan = {
+  // On the first `threshold` pounds of a job, and on the rest of it.
+  rateLow: number;
+  rateHigh: number;
+  threshold: number;
+  isStandard: boolean;
+  founder: boolean;
+  // When its own rates end and the standard ones start.
+  planUntil?: string;
+  launched: boolean;
+  launchDate?: string;
+  freeUntil?: string;
+  // Typed in by an admin instead of a month from launch or approval.
+  ownFreeUntil?: string;
+  // How many founder places are taken. Admins only.
+  founders?: number;
+};
+
 export type CommissionSummary = {
-  rate: number | null;
-  freeUntil: string | null;
   dueSince: string | null;
   paused: boolean;
   owed: number;
   items: { requestId: string; caseNumber: number; jobValue: number; owed: number; listingName?: string }[];
-  // Round 10: the business's own free date (null = the launch date applies),
-  // and each listing's own rate and takings.
-  ownFreeUntil?: string | null;
+  // Each listing's own rate and takings.
   listings: {
     id: string;
     name: string;

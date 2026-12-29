@@ -8,7 +8,7 @@ import { JobMoneyRows, useJobMoney } from '../../components/JobMoneyRows';
 import { PaymentSetupBanner, usePaymentSetupGate } from '../../components/PaymentSetupGate';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
-import { CommissionSummary, JobMoney, JobPayment, ServiceRequest } from '../../types';
+import { CommissionPlan, CommissionSummary, JobMoney, JobPayment, ServiceRequest } from '../../types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 import { bankDate } from '../../utils/money';
@@ -50,12 +50,15 @@ export default function EarningsScreen() {
     fetchPaymentsFor,
     openPayoutsDashboard,
     fetchCommissionSummary,
+    fetchCommissionPlan,
   } = useApp();
   const [commission, setCommission] = useState<CommissionSummary | null>(null);
+  const [plan, setPlan] = useState<CommissionPlan | null>(null);
   useFocusEffect(
     useCallback(() => {
       void fetchCommissionSummary().then(setCommission);
-    }, [fetchCommissionSummary])
+      void fetchCommissionPlan().then(setPlan);
+    }, [fetchCommissionSummary, fetchCommissionPlan])
   );
   const { locked } = usePaymentSetupGate();
   const [payments, setPayments] = useState<Map<string, JobPayment[]>>(new Map());
@@ -198,7 +201,7 @@ export default function EarningsScreen() {
               </Pressable>
             )}
 
-            {commission && <CommissionCard summary={commission} />}
+            {commission && plan && <CommissionCard summary={commission} plan={plan} />}
           </View>
         }
         ListEmptyComponent={

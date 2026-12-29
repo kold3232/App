@@ -1,35 +1,44 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Card } from './ui';
-import { COMMISSION_FREE_AT_LAUNCH } from '../context/AppContext';
-import { CommissionSummary } from '../types';
+import { CommissionPlan, CommissionSummary } from '../types';
 import { useIsDesktop } from '../lib/layout';
 import { colors, spacing } from '../theme';
+import { longDay, percent, ratesInWords } from '../utils/commission';
 
 const money = (n: number) => `£${n.toFixed(2)}`;
-const pct = (r: number) => `${Math.round(r * 1000) / 10}%`;
 
 /**
  * The business's own view of what RockServ charges them. Everything is paid by
  * card, so commission comes out of the payment and there is never a bill.
  */
-export function CommissionCard({ summary }: { summary: CommissionSummary }) {
+export function CommissionCard({ summary, plan }: { summary: CommissionSummary; plan: CommissionPlan }) {
   // Side by side on a computer, stacked on a phone.
   const isDesktop = useIsDesktop();
   const half = isDesktop ? { flex: 1 } : undefined;
   // Several listings: show takings per listing. One listing: leave it out.
   const multi = summary.listings.length > 1;
-  const rate = COMMISSION_FREE_AT_LAUNCH ? '0%' : summary.rate == null ? 'Standard' : pct(summary.rate);
+  const free = !plan.launched || !plan.freeUntil || Date.now() < new Date(plan.freeUntil).getTime();
+  const big = free ? '0%' : plan.rateLow === plan.rateHigh ? percent(plan.rateLow) : `${percent(plan.rateLow)}, then ${percent(plan.rateHigh)}`;
 
   return (
     <View style={[isDesktop ? styles.row : styles.stack, { marginBottom: spacing.md }]}>
       <Card style={half}>
         <Text style={styles.title}>Your commission</Text>
-        <Text style={[styles.big, COMMISSION_FREE_AT_LAUNCH && { color: colors.success }]}>{rate}</Text>
+        <Text style={[styles.big, free && { color: colors.success }]}>{big}</Text>
         <Text style={styles.note}>
-          {COMMISSION_FREE_AT_LAUNCH
-            ? "RockServ isn't taking commission while we launch. We'll tell you before that changes."
-            : 'Taken automatically when the customer pays. There is never a bill.'}
+          {!plan.launched || !plan.freeUntil
+            ? 'Nothing before RockServ launches, and nothing for your first month after that.'
+            : free
+              ? `Jobs customers ask for before ${longDay(plan.freeUntil)} are free, even if you finish them later.`
+              : `You pay ${ratesInWords(plan)}.`}{' '}
+          {free ? `After that you pay ${ratesInWords(plan)}. ` : ''}
+          {plan.founder
+            ? `That is the founder rate${plan.planUntil ? `, until ${longDay(plan.planUntil)}` : ', for 12 months'}. `
+            : plan.planUntil
+              ? `That rate lasts until ${longDay(plan.planUntil)}. `
+              : ''}
+          It is taken automatically when the customer pays, so there is never a bill.
         </Text>
         {summary.strikes > 0 && (
           <Text style={styles.strikes}>
