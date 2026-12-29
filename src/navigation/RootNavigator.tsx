@@ -21,10 +21,10 @@ import EmployeeAuthScreen from '../screens/employee/EmployeeAuthScreen';
 const navigationRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
-  const { isReady, hasAcceptedLegal, mode, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted } =
+  const { isReady, hasAcceptedLegal, mode, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted, setMode } =
     useApp();
   useBrowserBack(navigationRef);
-  usePushTaps(navigationRef, mode);
+  usePushTaps(navigationRef, mode, isReady && !authLoading, () => setMode('admin'));
 
   if (!isReady || ((mode === 'customer' || mode === 'company' || mode === 'admin' || mode === 'employee') && authLoading)) {
     return (

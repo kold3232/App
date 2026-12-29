@@ -11,7 +11,7 @@
 // fails halfway the job is still on, and trying again picks up where it stopped.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
-import { notifyUser } from '../_shared/notify.ts';
+import { notifyAdmins, notifyUser } from '../_shared/notify.ts';
 import { closeOpenPayments, giveBack, paymentsOn } from '../_shared/refunds.ts';
 
 function json(body: unknown, status = 200) {
@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: request, error: requestError } = await admin
       .from('service_requests')
-      .select('id, case_number, customer_id, listing_id, status, scheduled_for, cancelled_at, customer_display_name, assigned_employee_id')
+      .select('id, case_number, customer_id, listing_id, status, scheduled_for, cancelled_at, company_name, customer_display_name, assigned_employee_id')
       .eq('id', requestId)
       .maybeSingle();
     if (requestError) throw requestError;
@@ -102,6 +102,12 @@ Deno.serve(async (req) => {
       requestId,
       event: 'request_cancelled',
     });
+    await notifyAdmins(
+      admin,
+      'RockServ activity',
+      `${who} ↔ ${request.company_name} · Case #${request.case_number}: customer cancelled.${note}`,
+      { requestId, event: 'request_cancelled' }
+    );
     // Whoever was being sent to do it needs to know not to go.
     if (request.assigned_employee_id) {
       const { data: employee } = await admin
