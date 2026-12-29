@@ -130,14 +130,10 @@ Deno.serve(async (req) => {
     if (waitingError) throw waitingError;
     const agreed = kind === 'deposit' && !request.quote_accepted ? waiting : null;
 
-    // The rates, the free month and the switch that turns commission off all
-    // live in the database, so this is the figure every screen shows too.
+    // The free month and the rates the job was accepted on all live in the
+    // database, so this is the figure every screen shows too.
     const commissionOn = async (total: number): Promise<number> => {
-      const { data, error } = await admin.rpc('commission_for', {
-        p_listing_id: request.listing_id,
-        p_job_value: total,
-        p_requested_at: request.created_at,
-      });
+      const { data, error } = await admin.rpc('commission_for_job', { p_request: requestId, p_job_value: total });
       if (error || data == null) throw error ?? new Error('no commission figure');
       return Number(data);
     };

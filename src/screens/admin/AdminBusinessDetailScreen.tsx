@@ -2,7 +2,8 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, ListingStatusPill, SectionLabel } from '../../components/ui';
-import { COMMISSION_FREE_AT_LAUNCH, useApp } from '../../context/AppContext';
+import { CommissionPlanEditor } from '../../components/CommissionPlanEditor';
+import { useApp } from '../../context/AppContext';
 import { BusinessDocument, CommissionSummary } from '../../types';
 import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
 import { AdminBusinessesStackParamList } from '../../navigation/types';
@@ -21,22 +22,17 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
     suspendBusiness,
     reinstateBusiness,
     addComplaintFlag,
-    markCommissionPaid,
     documentsForBusiness,
     openDocument,
     setVerificationStatus,
-    fetchBusinessCommissionRate,
-    setBusinessCommissionRate,
     fetchCommissionSummary,
     setVettingWaived,
     setDocumentExpiry,
     setListingCommissionRate,
     setListingPaused,
-    setBusinessFreeUntil,
   } = useApp();
   // Per-listing rate being typed for "Custom", keyed by listing id.
   const [listingRateDraft, setListingRateDraft] = useState<Record<string, string>>({});
-  const [freeDraft, setFreeDraft] = useState<string | null>(null);
 
   async function saveListingRate(listingId: string, percent: string | null) {
     const value = percent == null || percent.trim() === '' ? null : Number(percent) / 100;
@@ -55,18 +51,6 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
     }
   }
 
-  async function saveFreeUntil(raw: string | null) {
-    if (raw && !/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
-      notify('Check the date', 'Use the format YYYY-MM-DD, e.g. 2027-02-28.');
-      return;
-    }
-    const { error } = await setBusinessFreeUntil(businessId, raw ? `${raw.trim()}T00:00:00Z` : null);
-    if (error) notify('Not saved', error);
-    else {
-      setFreeDraft(null);
-      loadSummary();
-    }
-  }
   const [summary, setSummary] = useState<CommissionSummary | null>(null);
   const loadSummary = useCallback(() => {
     fetchCommissionSummary(route.params.businessId).then(setSummary);
@@ -74,32 +58,6 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
   useEffect(loadSummary, [loadSummary]);
   // Typed expiry dates (YYYY-MM-DD), per document, before saving.
   const [expiryDrafts, setExpiryDrafts] = useState<Record<string, string>>({});
-  // Which preset is showing: standard (blank), early partner 5%, or custom.
-  const [customOpen, setCustomOpen] = useState(false);
-  // Percent as typed; '' means the standard 10% (5% over £500).
-  const [ratePercent, setRatePercent] = useState('');
-  const [rateLoaded, setRateLoaded] = useState<'yes' | 'no-sql' | 'loading'>('loading');
-  const preset = ratePercent.trim() === '' ? 'standard' : ratePercent.trim() === '5' ? 'partner' : 'custom';
-  useEffect(() => {
-    fetchBusinessCommissionRate(route.params.businessId).then((rate) => {
-      if (rate === undefined) return setRateLoaded('no-sql');
-      setRatePercent(rate == null ? '' : String(Math.round(rate * 1000) / 10));
-      setRateLoaded('yes');
-    });
-  }, [fetchBusinessCommissionRate, route.params.businessId]);
-
-  async function saveRate() {
-    const trimmed = ratePercent.trim();
-    const value = trimmed === '' ? null : Number(trimmed) / 100;
-    if (value != null && (!Number.isFinite(value) || value < 0 || value > 0.5)) {
-      notify('Check the rate', 'Enter a percentage between 0 and 50, or leave it blank for the standard rate.');
-      return;
-    }
-    const { error } = await setBusinessCommissionRate(route.params.businessId, value);
-    if (!error) loadSummary();
-    if (error) notify('Not saved', error);
-    else notify('Saved', value == null ? 'This business is on the standard rate.' : `This business now pays ${trimmed}% on new jobs.`);
-  }
   const business = adminBusinesses.find((b) => b.id === route.params.businessId);
   const [flagNote, setFlagNote] = useState('');
   const [documents, setDocuments] = useState<BusinessDocument[]>([]);
@@ -186,11 +144,6 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
     notify('Business reinstated', `${business!.businessName} is active again.`);
   }
 
-  function handleMarkPaid() {
-    markCommissionPaid(business!.id);
-    notify('Marked as paid', 'Commission balance has been cleared.');
-  }
-
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
       <Text style={styles.title}>{business.businessName}</Text>
@@ -223,7 +176,6 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
                 const ownRate = stats?.rate ?? null;
                 const draft = listingRateDraft[listing.id];
                 const mode = draft !== undefined ? 'custom' : ownRate == null ? 'business' : ownRate === 0.05 ? 'partner' : 'custom';
-                const businessRateLabel = summary?.rate != null ? `${Math.round(summary.rate * 1000) / 10}%` : '10% / 5%';
                 return (
                   <View style={{ gap: 6, marginTop: 6 }}>
                     <Text style={styles.listingMeta}>
@@ -239,7 +191,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
                     {summary && (theirListings.length > 1 || ownRate != null) && (
                       <View style={styles.chips}>
                         <Chip
-                          label={`Business rate ${businessRateLabel}`}
+                          label="Same as the business"
                           selected={mode === 'business'}
                           onPress={() => saveListingRate(listing.id, null)}
                         />
@@ -257,7 +209,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
                           style={[styles.input, { flex: 1 }]}
                           value={draft}
                           onChangeText={(t) => setListingRateDraft((d) => ({ ...d, [listing.id]: t }))}
-                          placeholder="Rate in %, e.g. 7.5"
+                          placeholder="One rate for the whole job, e.g. 7.5"
                           placeholderTextColor={colors.textFaint}
                           keyboardType="decimal-pad"
                         />
@@ -456,7 +408,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
             </View>
             {summary.owed > 0 && (
               <View style={styles.moneyRow}>
-                <Text style={styles.moneyLabel}>Still owed from older jobs</Text>
+                <Text style={styles.moneyLabel}>On finished jobs not paid yet</Text>
                 <Text style={[styles.moneyValue, { color: colors.pending }]}>£{summary.owed.toFixed(2)}</Text>
               </View>
             )}
@@ -467,80 +419,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
             <Text style={styles.line}>Commission paid to date: £{business.commissionPaid.toFixed(2)}</Text>
           </>
         )}
-        {COMMISSION_FREE_AT_LAUNCH && (
-          <Text style={styles.hint}>
-            Commission is switched off for everyone at launch. A rate saved here is kept for when it is switched on.
-          </Text>
-        )}
-        {summary && !COMMISSION_FREE_AT_LAUNCH && (
-          <>
-            <Text style={[styles.line, { marginTop: spacing.md, fontWeight: '700' }]}>Free month</Text>
-            <Text style={styles.hint}>
-              {summary.freeUntil
-                ? `No commission on jobs requested before ${new Date(summary.freeUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}${summary.ownFreeUntil ? '' : ' (the launch date)'}.`
-                : 'No free period set. Set the launch offer date under Insights.'}
-            </Text>
-            <View style={styles.expiryRow}>
-              <TextInput
-                style={[styles.input, { flex: 1 }]}
-                value={freeDraft ?? (summary.ownFreeUntil ? summary.ownFreeUntil.slice(0, 10) : '')}
-                onChangeText={setFreeDraft}
-                placeholder="Own date, e.g. 2027-03-15 (blank = launch date)"
-                placeholderTextColor={colors.textFaint}
-              />
-              <View style={{ width: 90 }}>
-                <Button title="Save" variant="outline" onPress={() => saveFreeUntil(freeDraft === null ? summary.ownFreeUntil?.slice(0, 10) ?? null : freeDraft.trim() || null)} />
-              </View>
-            </View>
-          </>
-        )}
-        <Text style={[styles.line, { marginTop: spacing.md, fontWeight: '700' }]}>
-          {theirListings.length > 1 ? 'Business rate (listings can override it above)' : 'Their rate'}
-        </Text>
-        {rateLoaded === 'no-sql' ? (
-          <Text style={styles.line}>Could not load their rate. Pull down to refresh.</Text>
-        ) : (
-          <>
-            <Text style={styles.hint}>Applies to jobs completed from now on.</Text>
-            <View style={styles.chips}>
-              <Chip
-                label="Standard 10% / 5%"
-                selected={preset === 'standard' && !customOpen}
-                onPress={() => {
-                  setCustomOpen(false);
-                  setRatePercent('');
-                }}
-              />
-              <Chip
-                label="Early partner 5%"
-                selected={preset === 'partner' && !customOpen}
-                onPress={() => {
-                  setCustomOpen(false);
-                  setRatePercent('5');
-                }}
-              />
-              <Chip label="Custom" selected={customOpen || preset === 'custom'} onPress={() => setCustomOpen(true)} />
-            </View>
-            {(customOpen || preset === 'custom') && (
-              <TextInput
-                style={[styles.input, { marginTop: spacing.sm }]}
-                value={ratePercent}
-                onChangeText={setRatePercent}
-                placeholder="Rate in %, e.g. 7.5"
-                placeholderTextColor={colors.textFaint}
-                keyboardType="decimal-pad"
-              />
-            )}
-            <View style={{ marginTop: spacing.sm }}>
-              <Button title="Save rate" onPress={saveRate} />
-            </View>
-          </>
-        )}
-        {(summary ? summary.owed : business.commissionOwed) > 0 && (
-          <View style={{ marginTop: spacing.sm }}>
-            <Button title="Mark as paid" variant="outline" onPress={() => { handleMarkPaid(); setTimeout(loadSummary, 800); }} />
-          </View>
-        )}
+        <CommissionPlanEditor businessId={businessId} onSaved={loadSummary} />
       </Card>
 
       {business.applicationStatus === 'rejected' && business.rejectionReason ? (
