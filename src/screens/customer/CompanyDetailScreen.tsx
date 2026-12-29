@@ -6,10 +6,11 @@ import { RowScroller } from '../../components/RowScroller';
 import { useIsDesktop } from '../../lib/layout';
 import { BusinessTile } from '../../components/BusinessCard';
 import { Button, Card, RatingBadge, SectionLabel } from '../../components/ui';
+import { ServiceChat } from '../../components/ServiceChat';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
-import { GalleryImage } from '../../types';
+import { GalleryImage, ServiceLine } from '../../types';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { describeReplySpeed } from '../../utils/waiting';
 
@@ -22,6 +23,8 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
   const company = businessListings.find((c) => c.id === route.params.companyId);
   const [gallery, setGallery] = useState<GalleryImage[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [chatService, setChatService] = useState<ServiceLine | null>(null);
+  const [openService, setOpenService] = useState<number | null>(null);
   const isDesktop = useIsDesktop();
   const { width, height } = useWindowDimensions();
 
@@ -138,42 +141,93 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         <SectionLabel>Services & prices</SectionLabel>
         {company.services.length === 0 ? (
           <Text style={styles.description}>Ask for a quote and they'll price the job for you.</Text>
-        ) : isDesktop ? (
-          // A computer gets price tiles instead of a long stretched list.
-          <View style={styles.serviceGrid}>
-            {company.services.map((s, i) => (
-              <View key={`${s.name}-${i}`} style={[styles.serviceTile, { width: fitWidth(company.services.length, 3, spacing.sm + 4) }]}>
-                <View style={styles.serviceTileIcon}>
-                  <Ionicons name="construct-outline" size={16} color={colors.info} />
-                </View>
-                <Text style={styles.serviceTileName} numberOfLines={2}>{s.name}</Text>
-                <Text style={styles.serviceTilePrice}>
-                  {s.priceFrom != null ? (
-                    <>
-                      <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
-                    </>
-                  ) : (
-                    'Price on request'
-                  )}
-                </Text>
-              </View>
-            ))}
-          </View>
         ) : (
-          company.services.map((s, i) => (
-            <View key={`${s.name}-${i}`} style={[styles.serviceRow, i > 0 && styles.serviceDivider]}>
-              <Text style={styles.listItem}>{s.name}</Text>
-              <Text style={styles.servicePrice}>
-                {s.priceFrom != null ? (
+          // One open at a time. A computer shows tiles, a phone shows rows.
+          <View style={isDesktop ? styles.serviceGrid : undefined}>
+            {company.services.map((s, i) => {
+              const open = openService === i || company.services.length === 1;
+              const price =
+                s.priceFrom != null ? (
                   <>
                     <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
                   </>
+                ) : isDesktop ? (
+                  'Price on request'
                 ) : (
                   'On request'
-                )}
-              </Text>
-            </View>
-          ))
+                );
+              // On a computer the description opens full width under the row
+              // its tile is in, so no gaps are left between tiles.
+              const perRow = Math.min(3, Math.max(2, company.services.length));
+              const rowEnd = Math.min(company.services.length - 1, Math.floor(i / perRow) * perRow + perRow - 1);
+              const rowStart = Math.floor(i / perRow) * perRow;
+              const only = company.services.length === 1;
+              const shown = isDesktop
+                ? i === rowEnd
+                  ? only ? 0 : openService !== null && openService >= rowStart && openService <= rowEnd ? openService : null
+                  : null
+                : open ? i : null;
+              const body = shown !== null && (
+                <View style={isDesktop ? styles.servicePanel : [styles.serviceBody, { paddingBottom: spacing.md }]}>
+                  <View style={isDesktop && { flex: 1, gap: 4 }}>
+                    {isDesktop && <Text style={styles.serviceTileName}>{company.services[shown].name}</Text>}
+                    <Text style={styles.serviceDescription}>
+                      {company.services[shown].description?.trim() || "Tell them what you need and they'll price it for you."}
+                    </Text>
+                  </View>
+                  <Button
+                    title="Request a quote for this"
+                    variant="accent"
+                    onPress={() => setChatService(company.services[shown])}
+                  />
+                </View>
+              );
+              const sign =
+                company.services.length > 1 ? (
+                  <View style={[styles.serviceSign, open && styles.serviceSignOpen]}>
+                    <Ionicons name={open ? 'remove' : 'add'} size={18} color={open ? colors.textInverse : colors.info} />
+                  </View>
+                ) : null;
+              return (
+                <React.Fragment key={`${s.name}-${i}`}>
+                <View
+                  style={
+                    isDesktop
+                      ? [styles.serviceTile, open && styles.serviceTileOpen, { width: only ? '100%' : fitWidth(company.services.length, 3, spacing.sm + 4) }]
+                      : i > 0 && styles.serviceDivider
+                  }
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={s.name}
+                    accessibilityState={{ expanded: open }}
+                    disabled={company.services.length === 1}
+                    onPress={() => setOpenService(open ? null : i)}
+                    style={isDesktop ? styles.serviceTileHead : styles.serviceRow}
+                  >
+                    {isDesktop ? (
+                      <>
+                        <View style={{ flex: 1, gap: 6 }}>
+                          <Text style={styles.serviceTileName} numberOfLines={2}>{s.name}</Text>
+                          <Text style={styles.serviceTilePrice}>{price}</Text>
+                        </View>
+                        {sign}
+                      </>
+                    ) : (
+                      <>
+                        <Text style={[styles.listItem, open && { fontWeight: '700' }]}>{s.name}</Text>
+                        <Text style={styles.servicePrice}>{price}</Text>
+                        {sign}
+                      </>
+                    )}
+                  </Pressable>
+                  {!isDesktop && body}
+                </View>
+                {isDesktop && body}
+                </React.Fragment>
+              );
+            })}
+          </View>
         )}
       </Card>
 
@@ -277,6 +331,23 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
     </Modal>
   );
 
+  const serviceChat = chatService && (
+    <ServiceChat
+      company={company}
+      service={chatService}
+      onClose={() => setChatService(null)}
+      onSent={(openRequestId) => {
+        setChatService(null);
+        // An iPhone will not open one window while another is still closing, so
+        // wait for this one to go before Messages opens the real chat.
+        setTimeout(
+          () => (navigation as any).getParent()?.navigate('Messages', { openRequestId }),
+          Platform.OS === 'ios' ? 600 : 0
+        );
+      }}
+    />
+  );
+
   if (isDesktop) {
     // Computer layout: photo across the top, details on the left, and the
     // business card with its buttons kept in view on the right.
@@ -293,6 +364,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
           </View>
         </ScrollView>
         {viewer}
+      {serviceChat}
       </View>
     );
   }
@@ -312,6 +384,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
       <View style={styles.bottomBar}>{actions}</View>
 
       {viewer}
+      {serviceChat}
     </View>
   );
 }
@@ -346,21 +419,38 @@ const styles = StyleSheet.create({
   sideActions: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.md, gap: spacing.md, ...shadow.card },
   // Four photos across, filling the card, 4:3 like a camera photo.
   galleryImageDesktop: { width: '100%', height: undefined, aspectRatio: 4 / 3 },
-  serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm + 4, marginTop: spacing.sm },
+  serviceGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: spacing.sm + 4, marginTop: spacing.sm },
   serviceTile: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.md,
     padding: spacing.md,
     gap: 6,
+    borderWidth: 1.5,
+    borderColor: colors.surfaceAlt,
   },
-  serviceTileIcon: {
+  serviceTileOpen: { backgroundColor: colors.surface, borderColor: colors.accent },
+  serviceTileHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  serviceSign: {
     width: 30,
     height: 30,
-    borderRadius: 8,
+    borderRadius: 15,
     backgroundColor: colors.infoBg,
     alignItems: 'center',
     justifyContent: 'center',
+    marginLeft: 12,
   },
+  serviceSignOpen: { backgroundColor: colors.info },
+  servicePanel: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.lg,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.infoBg,
+  },
+  serviceBody: { gap: spacing.md, marginTop: 4 },
+  serviceDescription: { fontSize: 14, lineHeight: 21, color: colors.slate700 },
   serviceTileName: { fontSize: 14.5, fontWeight: '700', color: colors.text },
   serviceTilePrice: { fontSize: 18, fontWeight: '800', color: colors.primary },
   webViewer: { flex: 1, alignItems: 'center', justifyContent: 'center' },
