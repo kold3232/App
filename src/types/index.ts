@@ -36,6 +36,9 @@ export type ProposedCategory = {
 export type ServiceLine = {
   name: string;
   priceFrom: number | null;
+  // What the customer gets, in the business's words. Missing on services saved
+  // before descriptions existed.
+  description?: string;
 };
 
 export type Company = {

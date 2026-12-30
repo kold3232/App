@@ -18,6 +18,7 @@ import { Button, Card, Chip, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { CompanyProfile, GalleryImage } from '../../types';
 import { ListingEditorParams } from '../../navigation/types';
+import { blockedMessageFor } from '../../utils/contactFilter';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 
@@ -195,6 +196,10 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     setNewServicePrice('');
   }
 
+  function describeService(index: number, description: string) {
+    setProfile((p) => ({ ...p, services: p.services.map((s, i) => (i === index ? { ...s, description } : s)) }));
+  }
+
   function removeService(index: number) {
     setProfile((p) => ({ ...p, services: p.services.filter((_, i) => i !== index) }));
   }
@@ -203,6 +208,14 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     if (!profile.name.trim()) {
       notify('Name required', 'Give this listing a name so customers know who they’re booking.');
       return;
+    }
+    // Same rule as the chat: no phone numbers, emails or cash deals.
+    for (const s of profile.services) {
+      const blocked = s.description ? blockedMessageFor(s.description) : null;
+      if (blocked) {
+        notify(`Check "${s.name}"`, blocked);
+        return;
+      }
     }
     setSaving(true);
     if (listingId) {
@@ -515,18 +528,31 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
 
         <SectionLabel>Services & pricing</SectionLabel>
         {profile.services.map((s, i) => (
-          <View key={`${s.name}-${i}`} style={styles.serviceRow}>
-            <Text style={styles.serviceText}>
-              •  {s.name} {s.priceFrom != null ? `— from £${s.priceFrom}` : ''}
-            </Text>
-            <Pressable onPress={() => removeService(i)}>
-              <Text style={styles.remove}>Remove</Text>
-            </Pressable>
+          <View key={`${s.name}-${i}`} style={styles.serviceBox}>
+            <View style={styles.serviceRow}>
+              <Text style={[styles.serviceText, { fontWeight: '700' }]}>
+                {s.name}
+                {s.priceFrom != null ? `, from £${s.priceFrom}` : ''}
+              </Text>
+              <Pressable onPress={() => removeService(i)}>
+                <Text style={styles.remove}>Remove</Text>
+              </Pressable>
+            </View>
+            <TextInput
+              style={styles.serviceDescription}
+              value={s.description ?? ''}
+              onChangeText={(v) => describeService(i, v)}
+              placeholder="What's included? Customers see this when they tap +"
+              placeholderTextColor={colors.textFaint}
+              selectionColor={colors.primary}
+              multiline
+              maxLength={300}
+            />
           </View>
         ))}
         <View style={styles.addServiceRow}>
           <TextInput
-            style={[styles.input, { flex: 2, marginBottom: 0 }]}
+            style={[styles.input, { flex: 2, minWidth: 0, marginBottom: 0 }]}
             value={newServiceName}
             onChangeText={setNewServiceName}
             placeholder="Service..."
@@ -643,6 +669,18 @@ const styles = StyleSheet.create({
   proposalRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   proposalName: { fontSize: 13, fontWeight: '600', color: colors.text },
   proposalStatus: { fontSize: 11.5, color: colors.textMuted, marginLeft: 'auto' },
+  serviceBox: { backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.sm },
+  serviceDescription: {
+    minHeight: 100,
+    marginTop: spacing.sm,
+    padding: 12,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.text,
+    fontSize: 14,
+    lineHeight: 20,
+    textAlignVertical: 'top',
+  },
   serviceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
