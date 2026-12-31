@@ -5,12 +5,18 @@
 // use it to push messages at arbitrary accounts, and it checks the caller is
 // actually a party to the job before doing anything at all.
 //
+// Somebody with no phone to notify is emailed instead; see emailAlert.
+//
 // Failures are swallowed with a 200. A notification is a nicety; the action
 // that triggered it has already succeeded, and there is nothing useful the app
 // can do about a push that did not send.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
+import { emailAlert, WAIT_MS, type EmailAlert } from '../_shared/emailAlert.ts';
 import { notifyAdmins } from '../_shared/notify.ts';
+
+// Supabase's own, for work that carries on after the answer has gone back.
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void };
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -53,7 +59,16 @@ const ADMIN_EVENTS: AdminEvent[] = [
   'listing_submitted',
 ];
 
-type Recipient = { userId: string; title: string; body: string };
+type Recipient = {
+  userId: string;
+  title: string;
+  body: string;
+  // What an email says instead of the body, where that would give too much
+  // away: an inbox is less private than a phone.
+  emailBody?: string;
+  side?: 'customer' | 'business';
+  always?: boolean;
+};
 
 function ok(body: unknown = { ok: true }) {
   return new Response(JSON.stringify(body), {
@@ -62,20 +77,26 @@ function ok(body: unknown = { ok: true }) {
   });
 }
 
-async function deliver(admin: any, recipients: Recipient[], data: Record<string, unknown>) {
+/** `noPhone` is everybody this could not reach on a phone. */
+async function deliver(admin: any, recipients: Recipient[], data: Record<string, unknown>): Promise<{ sent: number; noPhone: Recipient[] }> {
   const byUser = new Map<string, Recipient>();
   recipients.forEach((r) => {
     if (!byUser.has(r.userId)) byUser.set(r.userId, r);
   });
   const userIds = Array.from(byUser.keys());
-  if (userIds.length === 0) return 0;
+  if (userIds.length === 0) return { sent: 0, noPhone: [] };
 
-  const { data: tokenRows } = await admin
+  const { data: tokenRows, error } = await admin
     .from('push_tokens')
     .select('token, user_id')
     .in('user_id', userIds);
   const rows = (tokenRows ?? []) as { token: string; user_id: string }[];
-  if (rows.length === 0) return 0;
+  // Not knowing is not the same as having no phone.
+  if (error) {
+    console.error('push_tokens', error);
+    return { sent: 0, noPhone: [] };
+  }
+  if (rows.length === 0) return { sent: 0, noPhone: [...byUser.values()] };
 
   const messages = rows.map((row) => {
     const r = byUser.get(row.user_id)!;
@@ -100,7 +121,8 @@ async function deliver(admin: any, recipients: Recipient[], data: Record<string,
   });
   if (dead.length > 0) await admin.from('push_tokens').delete().in('token', dead);
 
-  return rows.length - dead.length;
+  const reached = new Set(rows.filter((row) => !dead.includes(row.token)).map((row) => row.user_id));
+  return { sent: rows.length - dead.length, noPhone: [...byUser.values()].filter((r) => !reached.has(r.userId)) };
 }
 
 Deno.serve(async (req) => {
@@ -212,6 +234,7 @@ Deno.serve(async (req) => {
     let recipientId: string | null = null;
     let title = '';
     let body = '';
+    let emailBody: string | undefined;
 
     // A customer reported a no-show or a problem. Only the RockServ team is
     // told, and only by the customer whose job it is.
@@ -268,6 +291,7 @@ Deno.serve(async (req) => {
         body = request.open_quote_amount
           ? `${listingName} quoted £${Number(request.open_quote_amount).toFixed(2)} for ${request.quote_accepted ? 'extra work on ' : ''}${caseLabel}. Open the chat to read it.`
           : `${listingName} sent you a quote for ${caseLabel}.`;
+        emailBody = `${listingName} sent you a quote for ${request.quote_accepted ? 'extra work on ' : ''}${caseLabel}. Open the chat to read it.`;
         break;
       case 'quote_accepted':
         if (!request.quote_accepted) return ok({ ok: false, reason: 'not accepted' });
@@ -338,6 +362,7 @@ Deno.serve(async (req) => {
         body = request.deposit_amount
           ? `${listingName} asked for a £${Number(request.deposit_amount).toFixed(2)} deposit on ${caseLabel}. It comes off the total.`
           : `${listingName} asked for a deposit on ${caseLabel}.`;
+        emailBody = `${listingName} asked for a deposit on ${caseLabel}. It comes off the total.`;
         break;
       // An older app says these when a card goes through. Only Stripe knows
       // whether it was paid, so stripe-webhook tells the business instead.
@@ -355,13 +380,31 @@ Deno.serve(async (req) => {
     // Nobody hears about their own action, and an unclaimed staff invite or a
     // deleted customer leaves no one to tell.
     if (recipientId && recipientId !== callerId) {
-      recipients.push({ userId: recipientId, title, body });
+      recipients.push({
+        userId: recipientId,
+        title,
+        body,
+        emailBody,
+        side: recipientId === customerId ? 'customer' : recipientId === businessId ? 'business' : undefined,
+        // Staff have no chat to open, and nobody should wait in for a
+        // cancelled job because an earlier email is unopened.
+        always: event === 'job_assigned' || event === 'job_cancelled',
+      });
     }
     // Whoever was being sent to do it needs to know not to go.
     if (event === 'job_cancelled' && employeeUserId && employeeUserId !== callerId) {
-      recipients.push({ userId: employeeUserId, title: 'Job cancelled', body: `${caseLabel} is cancelled. You don't need to go.` });
+      recipients.push({ userId: employeeUserId, title: 'Job cancelled', body: `${caseLabel} is cancelled. You don't need to go.`, always: true });
     }
-    const sent = await deliver(admin, recipients, { requestId, event });
+    const since = new Date().toISOString();
+    const { sent, noPhone } = await deliver(admin, recipients, { requestId, event });
+    const about = event === 'new_message' ? 'message' : event === 'quote_sent' ? 'quote' : undefined;
+    const emails: EmailAlert[] = noPhone.map((r) => ({ ...r, requestId, about, body: r.emailBody ?? r.body }));
+    // After the answer has gone back, so nobody's app waits for it.
+    if (emails.length > 0) {
+      EdgeRuntime.waitUntil(
+        new Promise((done) => setTimeout(done, WAIT_MS)).then(() => Promise.all(emails.map((e) => emailAlert(admin, e, since))))
+      );
+    }
     // Nobody is told twice, even if they are both a party and an admin.
     const told = await notifyAdmins(admin, 'RockServ activity', adminBody, { requestId, event }, {
       except: [callerId, ...recipients.map((r) => r.userId)],
