@@ -139,3 +139,4 @@ html{scroll-behavior:smooth}
 .webapp-card b{display:block;font-size:16px}.webapp-card small{display:block;color:#3B4A68;font-size:14px;margin-top:2px}
 .webapp-card .wa-go{margin-left:auto;color:#1A56DB;font-weight:700;white-space:nowrap}
 @media(max-width:700px){.webapp-card .wa-go{display:none}}
+@media(max-width:600px){.herobtns .btn:first-child{flex:1 1 100%}}
