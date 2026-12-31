@@ -1232,6 +1232,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [fetchIsAdmin]);
 
   const logoutAdmin = useCallback(async () => {
+    // Admin alerts carry on through admin_devices unless they were switched off.
+    await unregisterPushToken();
     await supabase.auth.signOut();
     setModeState(null);
     AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(null));
@@ -1643,6 +1645,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .select()
         .single();
       if (error) return { error: saveError(error) };
+      sendPushForEvent(requestId, 'new_message');
       setMessages((prev) => [...prev, mapMessageRow(data)]);
       return {};
     },
@@ -1795,6 +1798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .select()
         .single();
       if (error || !data) return { error: error?.message ?? 'Could not create listing.' };
+      sendPushForEvent(null, 'listing_submitted');
       await refreshMyListings();
       refreshBusinessListings();
       return { id: data.id as string };
@@ -1902,12 +1906,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .eq('id', id);
       if (error) return { error: error.message };
+      // Changing a listing that was turned down sends it back to be checked.
+      if (myListings.find((l) => l.id === id)?.listingStatus === 'rejected') sendPushForEvent(null, 'listing_submitted');
       await refreshMyListings();
       refreshBusinessListings();
       if (isAdminUser) refreshAdminListings();
       return {};
     },
-    [refreshMyListings, refreshBusinessListings, isAdminUser, refreshAdminListings]
+    [myListings, refreshMyListings, refreshBusinessListings, isAdminUser, refreshAdminListings]
   );
 
   const deleteListing = useCallback(

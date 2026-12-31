@@ -4,8 +4,7 @@
 // for an answer is forgotten. Called by the database's own timer.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
-import { sendExpoPush } from '../_shared/expoPush.ts';
-import { sendEmail } from '../_shared/email.ts';
+import { notifyAdmins } from '../_shared/notify.ts';
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -67,20 +66,8 @@ Deno.serve(async (req) => {
       (openReports ? `${openReports} customer report${openReports === 1 ? '' : 's'} to check. ` : '') +
       (expiring ? `${expiring} insurance document${expiring === 1 ? '' : 's'} expired or expiring in 14 days.` : '');
 
-    const { data: adminRows } = await admin.from('admins').select('id');
-    const adminIds = ((adminRows ?? []) as { id: string }[]).map((a) => a.id);
-    const { data: tokens } = await admin.from('push_tokens').select('token, user_id').in('user_id', adminIds);
-    const sent = await sendExpoPush(
-      admin,
-      ((tokens ?? []) as { token: string }[]).map((t) => ({ token: t.token, title, body, data: { event: 'admin_summary' } }))
-    );
-
     // Admins without the phone app get it by email.
-    const withPush = new Set(((tokens ?? []) as { user_id: string }[]).map((t) => t.user_id));
-    for (const id of adminIds.filter((a) => !withPush.has(a))) {
-      const { data } = await admin.auth.admin.getUserById(id);
-      if (data?.user?.email) await sendEmail(data.user.email, title, body);
-    }
+    const sent = await notifyAdmins(admin, title, body, { event: 'admin_summary' });
     return json({ ok: true, sent });
   } catch (err) {
     console.error('admin-daily-summary error', err);

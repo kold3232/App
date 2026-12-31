@@ -16,6 +16,14 @@ if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   }),
 });
 
+/** This phone's push token, or null in a build that cannot have one. */
+async function thisPhone(): Promise<string | null> {
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+  if (!projectId) return null;
+  const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+  return token || null;
+}
+
 /**
  * Asks permission, gets this device's Expo push token, and stores it against
  * the signed-in account.
@@ -56,11 +64,7 @@ export async function registerForPushNotifications(
     }
     if (status !== 'granted') return null;
 
-    const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-    if (!projectId) return null;
-
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const token = await thisPhone();
     if (!token) return null;
 
     // Through an RPC rather than an upsert: a shared handset keeps the same
@@ -81,14 +85,48 @@ export async function registerForPushNotifications(
 export async function unregisterPushToken() {
   if (Platform.OS === 'web' || !Device.isDevice) return;
   try {
-    const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-    if (!projectId) return;
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+    const token = await thisPhone();
     if (token) await supabase.from('push_tokens').delete().eq('token', token);
   } catch {
     // Nothing useful to do — the next sign-in reclaims the row anyway.
   }
+}
+
+export type AdminPhone = { on: boolean; others: number };
+
+/**
+ * Whether this phone keeps getting admin alerts while signed in as somebody
+ * else, or signed out. Null when it cannot get notifications at all: a
+ * browser, or notifications turned off for RockServ in the phone's settings.
+ */
+export async function getAdminPhone(): Promise<AdminPhone | null> {
+  if (Platform.OS === 'web' || !Device.isDevice) return null;
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return null;
+  const token = await thisPhone();
+  if (!token) return null;
+  const { data, error } = await supabase.from('admin_devices').select('token, enabled');
+  if (error) throw error;
+  const rows = (data ?? []) as { token: string; enabled: boolean }[];
+  return {
+    on: rows.some((r) => r.token === token && r.enabled),
+    others: rows.filter((r) => r.token !== token && r.enabled).length,
+  };
+}
+
+export async function setAdminPhone(on: boolean): Promise<void> {
+  const token = await thisPhone();
+  if (!token) throw new Error('This phone cannot get notifications.');
+  const { error } = await supabase.rpc('set_admin_device', { p_token: token, p_enabled: on });
+  if (error) throw error;
+}
+
+/** For a phone that has been lost, sold or handed down. */
+export async function removeOtherAdminPhones(): Promise<void> {
+  const token = await thisPhone();
+  if (!token) throw new Error('This phone cannot get notifications.');
+  const { error } = await supabase.from('admin_devices').delete().neq('token', token);
+  if (error) throw error;
 }
 
 export type PushEvent =
@@ -111,7 +149,8 @@ export type PushEvent =
   | 'business_applied'
   | 'employee_access_requested'
   | 'category_proposed'
-  | 'documents_submitted';
+  | 'documents_submitted'
+  | 'listing_submitted';
 
 /**
  * Asks the server to notify whoever the other party is.

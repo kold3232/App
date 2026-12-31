@@ -39,7 +39,10 @@ export async function sendExpoPush(admin: any, messages: PushMessage[]): Promise
       dead.push(messages[index].token);
     }
   });
-  if (dead.length > 0) await admin.from('push_tokens').delete().in('token', dead);
+  if (dead.length > 0) {
+    await admin.from('push_tokens').delete().in('token', dead);
+    await admin.from('admin_devices').delete().in('token', dead);
+  }
 
   return messages.length - dead.length;
 }

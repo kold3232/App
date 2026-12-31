@@ -1,9 +1,10 @@
 import { useFocusEffect } from '@react-navigation/native';
 import React, { useCallback, useMemo } from 'react';
-import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
+import { AdminPhone, getAdminPhone, removeOtherAdminPhones, setAdminPhone } from '../../lib/push';
 import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 import { isDay, longDay } from '../../utils/commission';
@@ -38,7 +39,7 @@ export default function AdminInsightsScreen() {
   );
 
   function handleExit() {
-    confirmAction('Log out of admin', 'You will need the passcode again to return to the admin dashboard.', 'Log out', logoutAdmin);
+    confirmAction('Log out of admin', Platform.OS === 'web' ? 'You will need to sign in again to come back.' : 'You will need to sign in again to come back. This phone keeps getting admin alerts unless you have switched them off.', 'Log out', logoutAdmin);
   }
 
   const stats = useMemo(() => {
@@ -242,6 +243,8 @@ export default function AdminInsightsScreen() {
         </Card>
       )}
 
+      <AdminAlertsCard />
+
       <View style={{ marginTop: spacing.lg }}>
         <Button title="Log out of admin" variant="outline" onPress={handleExit} />
       </View>
@@ -363,6 +366,88 @@ function LaunchDateCard() {
             <Button title="Save" variant="outline" onPress={save} />
           </View>
         </View>
+      )}
+    </Card>
+  );
+}
+
+/** Whether this phone still gets the team's alerts when somebody else is signed in on it. */
+function AdminAlertsCard() {
+  const [phone, setPhone] = React.useState<AdminPhone | null>(null);
+  const [state, setState] = React.useState<'loading' | 'ready' | 'none' | 'failed'>('loading');
+  const load = useCallback(async () => {
+    try {
+      const found = await getAdminPhone();
+      setPhone(found);
+      setState(found ? 'ready' : 'none');
+    } catch {
+      setState('failed');
+    }
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load])
+  );
+
+  async function change(on: boolean) {
+    setPhone((p) => p && { ...p, on });
+    try {
+      await setAdminPhone(on);
+    } catch {
+      notify('Not saved', 'Check your connection and try again.');
+      void load();
+    }
+  }
+
+  function removeOthers() {
+    confirmAction(
+      'Stop alerts on your other phones?',
+      'Use this for a phone you have lost, sold or given away. One you still use starts again when you next open the admin side on it.',
+      'Stop them',
+      async () => {
+        try {
+          await removeOtherAdminPhones();
+        } catch {
+          notify('Not saved', 'Check your connection and try again.');
+        }
+        void load();
+      }
+    );
+  }
+
+  const text = {
+    loading: ' ',
+    failed: 'Could not load this. Try again in a moment.',
+    none:
+      Platform.OS === 'web'
+        ? 'Alerts go to phones with the RockServ app. Sign in as admin there once to get them.'
+        : 'Notifications are off for RockServ on this phone. Turn them on in the phone settings.',
+    ready: phone?.on
+      ? 'This phone gets every admin alert, even when you are signed in as a customer or a business, or signed out.'
+      : 'This phone only gets admin alerts while you are signed in as admin.',
+  }[state];
+
+  return (
+    <Card style={{ marginTop: spacing.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+        <Text style={{ flex: 1, fontSize: 15, fontWeight: '800', color: colors.text }}>Admin alerts everywhere</Text>
+        {state === 'ready' && phone && (
+          <Switch
+            value={phone.on}
+            onValueChange={change}
+            trackColor={{ true: colors.primary, false: colors.border }}
+            accessibilityLabel="Admin alerts everywhere"
+          />
+        )}
+      </View>
+      <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4, lineHeight: 18 }}>{text}</Text>
+      {state === 'ready' && phone && phone.others > 0 && (
+        <Pressable onPress={removeOthers} hitSlop={8} style={{ marginTop: spacing.sm }}>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>
+            Also on for {phone.others} other phone{phone.others === 1 ? '' : 's'}. Stop {phone.others === 1 ? 'it' : 'them'}
+          </Text>
+        </Pressable>
       )}
     </Card>
   );

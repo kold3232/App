@@ -10,6 +10,7 @@
 // can do about a push that did not send.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from '../_shared/cors.ts';
+import { notifyAdmins } from '../_shared/notify.ts';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
@@ -38,7 +39,8 @@ type AdminEvent =
   | 'business_applied'
   | 'employee_access_requested'
   | 'category_proposed'
-  | 'documents_submitted';
+  | 'documents_submitted'
+  | 'listing_submitted';
 
 type PushEvent = JobEvent | AdminEvent;
 
@@ -47,6 +49,7 @@ const ADMIN_EVENTS: AdminEvent[] = [
   'employee_access_requested',
   'category_proposed',
   'documents_submitted',
+  'listing_submitted',
 ];
 
 type Recipient = { userId: string; title: string; body: string };
@@ -60,7 +63,6 @@ function ok(body: unknown = { ok: true }) {
 
 async function deliver(admin: any, recipients: Recipient[], data: Record<string, unknown>) {
   const byUser = new Map<string, Recipient>();
-  // One notification per person, even if they are both a party and an admin.
   recipients.forEach((r) => {
     if (!byUser.has(r.userId)) byUser.set(r.userId, r);
   });
@@ -124,15 +126,12 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
-    const { data: adminRows } = await admin.from('admins').select('id');
-    const adminIds = ((adminRows ?? []) as { id: string }[]).map((a) => a.id);
-
     // Queue events: no job attached, and the text comes from the caller's own
     // record rather than anything they sent.
     if (ADMIN_EVENTS.includes(event as AdminEvent)) {
       const { data: business } = await admin
         .from('businesses')
-        .select('name, email')
+        .select('name, email, application_status')
         .eq('id', callerId)
         .maybeSingle();
       const who = business?.name || business?.email || 'A business';
@@ -148,16 +147,23 @@ Deno.serve(async (req) => {
       } else if (event === 'documents_submitted') {
         title = 'Verification documents submitted';
         body = `${who} has uploaded documents for review.`;
+      } else if (event === 'listing_submitted') {
+        // A business still in the queue has its listings approved with it.
+        if (business?.application_status !== 'approved') return ok({ ok: true, sent: 0 });
+        const { count } = await admin
+          .from('business_listings')
+          .select('id', { count: 'exact', head: true })
+          .eq('business_id', callerId)
+          .eq('listing_status', 'pending');
+        if (!count) return ok({ ok: false, reason: 'nothing waiting' });
+        title = 'Listing waiting for approval';
+        body = `${who} has a listing for you to check.`;
       } else {
         title = 'New category suggested';
         body = `${who} suggested a category for review.`;
       }
 
-      const sent = await deliver(
-        admin,
-        adminIds.filter((id) => id !== callerId).map((id) => ({ userId: id, title, body })),
-        { event }
-      );
+      const sent = await notifyAdmins(admin, title, body, { event }, { except: [callerId] });
       return ok({ ok: true, sent });
     }
 
@@ -210,11 +216,7 @@ Deno.serve(async (req) => {
     // told, and only by the customer whose job it is.
     if (event === 'problem_reported') {
       if (callerId !== customerId) return ok({ ok: false, reason: 'not your job' });
-      const sent = await deliver(
-        admin,
-        adminIds.map((id) => ({ userId: id, title: 'Customer report', body: `${customerLabel} reported a problem on ${caseLabel}.` })),
-        { requestId, event }
-      );
+      const sent = await notifyAdmins(admin, 'Customer report', `${customerLabel} reported a problem on ${caseLabel}.`, { requestId, event });
       return ok({ ok: true, sent });
     }
 
@@ -334,12 +336,13 @@ Deno.serve(async (req) => {
     if (event === 'job_cancelled' && employeeUserId && employeeUserId !== callerId) {
       recipients.push({ userId: employeeUserId, title: 'Job cancelled', body: `${caseLabel} is cancelled. You don't need to go.` });
     }
-    adminIds
-      .filter((id) => id !== callerId)
-      .forEach((id) => recipients.push({ userId: id, title: 'RockServ activity', body: adminBody }));
-
     const sent = await deliver(admin, recipients, { requestId, event });
-    return ok({ ok: true, sent });
+    // Nobody is told twice, even if they are both a party and an admin.
+    const told = await notifyAdmins(admin, 'RockServ activity', adminBody, { requestId, event }, {
+      except: [callerId, ...recipients.map((r) => r.userId)],
+      email: false,
+    });
+    return ok({ ok: true, sent: sent + told });
   } catch (err) {
     console.error('send-push error', err);
     return ok({ ok: false, reason: 'unexpected error' });
