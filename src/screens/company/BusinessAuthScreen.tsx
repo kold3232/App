@@ -1,16 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { ForgotPasswordLink } from '../../components/ForgotPasswordLink';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
 
+// On the website a business registers its interest and RockServ calls it back.
+// Accounts are still created in the phone app, and existing ones can log in here.
+const CAN_SIGN_UP = Platform.OS !== 'web';
+const REGISTER_INTEREST_URL = 'https://rockserv.gi/join#business';
+
 export default function BusinessAuthScreen() {
   const { signUpBusiness, signInBusiness, setMode, authEmail } = useApp();
   const addingRoleToExistingAccount = !!authEmail;
-  const [mode, setLocalMode] = useState<'signup' | 'login'>('signup');
+  const [mode, setLocalMode] = useState<'signup' | 'login'>(CAN_SIGN_UP ? 'signup' : 'login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -51,6 +56,36 @@ export default function BusinessAuthScreen() {
     }
   }
 
+  const registerInterest = (
+    <Button
+      title="Register your interest"
+      variant={addingRoleToExistingAccount ? undefined : 'outline'}
+      onPress={() => Linking.openURL(REGISTER_INTEREST_URL)}
+    />
+  );
+
+  // Signed in, but not as a business: on the website there is no form to show.
+  if (!CAN_SIGN_UP && addingRoleToExistingAccount) {
+    return (
+      <ScrollView style={styles.container} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
+        <View style={styles.hero}>
+          <View style={styles.iconBadge}>
+            <Ionicons name="briefcase" size={28} color={colors.textInverse} />
+          </View>
+          <Text style={styles.title}>Bring your business to RockServ</Text>
+          <Text style={styles.subtitle}>
+            {`${authEmail} doesn't have a business account yet. Leave your details and we'll call you to get you set up.`}
+          </Text>
+        </View>
+        {registerInterest}
+        <Text style={styles.already}>Already spoken to us? Finish setting up in the RockServ iPhone app.</Text>
+        <Pressable onPress={() => setMode(null)} hitSlop={12} style={styles.cancel}>
+          <Text style={styles.cancelText}>Back</Text>
+        </Pressable>
+      </ScrollView>
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView style={styles.container} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xl * 2 }}>
@@ -62,11 +97,13 @@ export default function BusinessAuthScreen() {
           <Text style={styles.subtitle}>
             {addingRoleToExistingAccount
               ? `Add a business profile to ${authEmail} so you can list your business and manage requests.`
-              : 'Sign up or log in to list your business and manage requests.'}
+              : CAN_SIGN_UP
+                ? 'Sign up or log in to list your business and manage requests.'
+                : 'Log in to manage your requests, calendar and payments.'}
           </Text>
         </View>
 
-        {!addingRoleToExistingAccount && (
+        {CAN_SIGN_UP && !addingRoleToExistingAccount && (
           <View style={styles.toggleRow}>
             <Chip label="Sign up" selected={mode === 'signup'} onPress={() => setLocalMode('signup')} />
             <Chip label="Log in" selected={mode === 'login'} onPress={() => setLocalMode('login')} />
@@ -141,6 +178,14 @@ export default function BusinessAuthScreen() {
         />
         {!addingRoleToExistingAccount && mode === 'login' && <ForgotPasswordLink email={email} />}
 
+        {!CAN_SIGN_UP && (
+          <View style={styles.newHere}>
+            <Text style={styles.newHereTitle}>New to RockServ?</Text>
+            <Text style={styles.newHereText}>Leave your name, trade and number, and we'll call you to get you set up.</Text>
+            {registerInterest}
+          </View>
+        )}
+
         <Pressable onPress={() => setMode(null)} hitSlop={12} style={styles.cancel}>
           <Text style={styles.cancelText}>Cancel</Text>
         </Pressable>
@@ -174,6 +219,10 @@ const styles = StyleSheet.create({
   field: { paddingVertical: spacing.sm },
   fieldBorder: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 2 },
   input: { fontSize: 15, color: colors.text, marginTop: 6, padding: 0 },
+  newHere: { marginTop: spacing.xl, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.border },
+  newHereTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
+  newHereText: { fontSize: 13.5, color: colors.textMuted, lineHeight: 19, marginTop: 4, marginBottom: spacing.md },
+  already: { fontSize: 13, color: colors.textMuted, textAlign: 'center', marginTop: spacing.md },
   cancel: { marginTop: spacing.lg, alignSelf: 'center' },
   cancelText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
 });
