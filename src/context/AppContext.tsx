@@ -30,6 +30,7 @@ import {
   Employee,
   EmployeeAccessRequest,
   EmployeeStatus,
+  ChatBlock,
   ChatMessage,
   ChatMessageSender,
   Company,
@@ -338,6 +339,10 @@ type AppContextValue = {
   fetchMyOverdueJob: () => Promise<{ requestId: string; companyName: string; due: number } | null>;
   fetchAdminAlerts: () => Promise<AdminAlert[]>;
   closeAdminAlert: (key: string) => Promise<{ error?: string }>;
+  // Either side of a chat: report the other, or stop them getting in touch.
+  fetchChatBlock: (requestId: string) => Promise<ChatBlock>;
+  setChatBlocked: (requestId: string, blocked: boolean) => Promise<{ error?: string }>;
+  reportChat: (requestId: string, reason: string, details: string) => Promise<{ error?: string }>;
   resolveReport: (reportId: string, action: 'uphold' | 'resolve' | 'flag' | 'dismiss', note?: string) => Promise<{ error?: string; strikes?: number; suspended?: boolean }>;
   // A customer cancelling after work has started. `keep` is what the business is paid.
   askForFairShare: (requestId: string) => Promise<{ error?: string }>;
@@ -2716,15 +2721,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const fetchAdminAlerts = useCallback(async (): Promise<AdminAlert[]> => {
     const { data } = await supabase
       .from('admin_alerts')
-      .select('key, title, body, created_at')
+      .select('key, title, body, request_id, created_at')
       .is('resolved_at', null)
       .order('created_at', { ascending: true });
-    return (data ?? []).map((row) => ({ key: row.key, title: row.title, body: row.body, createdAt: row.created_at }));
+    return (data ?? []).map((row) => ({ key: row.key, title: row.title, body: row.body, requestId: row.request_id ?? undefined, createdAt: row.created_at }));
   }, []);
 
   const closeAdminAlert = useCallback(async (key: string): Promise<{ error?: string }> => {
     const { error } = await supabase.from('admin_alerts').update({ resolved_at: new Date().toISOString() }).eq('key', key);
     return error ? { error: saveError(error) } : {};
+  }, []);
+
+  const fetchChatBlock = useCallback(async (requestId: string): Promise<ChatBlock> => {
+    const { data } = await supabase.rpc('chat_block', { p_request_id: requestId });
+    return (data as ChatBlock) ?? null;
+  }, []);
+
+  const setChatBlocked = useCallback(async (requestId: string, blocked: boolean): Promise<{ error?: string }> => {
+    const { error } = blocked
+      ? await supabase.rpc('block_chat', { p_request_id: requestId })
+      : await supabase.rpc('unblock_chat', { p_request_id: requestId });
+    if (error) return { error: saveError(error) };
+    if (blocked) void sendPushForEvent(requestId, 'chat_alert');
+    return {};
+  }, []);
+
+  const reportChat = useCallback(async (requestId: string, reason: string, details: string): Promise<{ error?: string }> => {
+    const { error } = await supabase.rpc('report_chat', { p_request_id: requestId, p_reason: reason, p_details: details });
+    if (error) return { error: saveError(error) };
+    void sendPushForEvent(requestId, 'chat_alert');
+    return {};
   }, []);
 
   const fetchOpenReports = useCallback(async (): Promise<JobReport[]> => {
@@ -3362,6 +3388,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchMyOverdueJob,
       fetchAdminAlerts,
       closeAdminAlert,
+      fetchChatBlock,
+      setChatBlocked,
+      reportChat,
       resolveReport,
       askForFairShare,
       settleJob,
@@ -3519,6 +3548,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchMyOverdueJob,
       fetchAdminAlerts,
       closeAdminAlert,
+      fetchChatBlock,
+      setChatBlocked,
+      reportChat,
       resolveReport,
       askForFairShare,
       settleJob,

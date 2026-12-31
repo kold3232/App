@@ -29,7 +29,8 @@ type JobEvent =
   | 'deposit_requested'
   | 'deposit_paid'
   | 'job_paid'
-  | 'problem_reported';
+  | 'problem_reported'
+  | 'chat_alert';
 
 // Events with no job attached — things that land in the admin queue. Only
 // admins are told, and the text is derived from the caller's own record
@@ -218,6 +219,30 @@ Deno.serve(async (req) => {
       if (callerId !== customerId) return ok({ ok: false, reason: 'not your job' });
       const sent = await notifyAdmins(admin, 'Customer report', `${customerLabel} reported a problem on ${caseLabel}.`, { requestId, event });
       return ok({ ok: true, sent });
+    }
+
+    // Somebody reported or blocked the other side in the chat. The database has
+    // already put it on the To do page. Only the RockServ team hears about it.
+    if (event === 'chat_alert') {
+      const { data: alert } = await admin
+        .from('admin_alerts')
+        .select('title')
+        .eq('request_id', requestId)
+        .like('key', `chat-%:${callerId === customerId ? 'customer' : 'business'}:%`)
+        .is('resolved_at', null)
+        .gte('created_at', new Date(Date.now() - 2 * 60 * 1000).toISOString())
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!alert) return ok({ ok: false, reason: 'nothing to tell' });
+      const sent = await notifyAdmins(admin, alert.title, `${caseLabel}. It is on your To do page.`, { requestId, event });
+      return ok({ ok: true, sent });
+    }
+
+    // Nothing gets sent, so there is nothing to announce.
+    if (event === 'new_message' || event === 'quote_sent') {
+      const { data: block } = await callerClient.rpc('chat_block', { p_request_id: requestId });
+      if (block) return ok({ ok: true, sent: 0 });
     }
 
     switch (event) {

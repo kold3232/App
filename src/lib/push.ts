@@ -150,7 +150,8 @@ export type PushEvent =
   | 'employee_access_requested'
   | 'category_proposed'
   | 'documents_submitted'
-  | 'listing_submitted';
+  | 'listing_submitted'
+  | 'chat_alert';
 
 /**
  * Asks the server to notify whoever the other party is.
