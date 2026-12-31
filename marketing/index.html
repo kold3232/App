@@ -160,5 +160,59 @@
   </div>
 </footer>
 </div>
+<style>
+.pop{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:18px;background:#fff;color:#0E1F42;overflow:hidden;box-shadow:0 24px 64px rgba(14,31,66,.4)}
+.pop::backdrop{background:rgba(14,31,66,.55)}
+.pop-in{position:relative;padding:28px 24px 24px;display:flex;flex-direction:column;gap:12px}
+.pop h2{font-size:26px;line-height:1.2;margin:0;padding-right:44px}
+.pop p{margin:0 0 6px;font-size:16px;line-height:1.55;color:#3B4A68}
+.pop .btn{display:block;width:100%;text-align:center;box-sizing:border-box}
+.pop .btn.alt{background:#0E1F42}
+.pop-x{position:absolute;top:12px;right:12px;width:44px;height:44px;border:0;border-radius:50%;background:#EEF3FD;color:#0E1F42;font-size:20px;line-height:1;cursor:pointer}
+.pop-no{min-height:44px;border:0;background:none;color:#3B4A68;font:inherit;font-size:15px;text-decoration:underline;cursor:pointer}
+.pop.form{width:min(520px,calc(100vw - 24px))}
+.pop.form .pop-in{padding:60px 0 0;gap:0}
+.pop.form .pop-x{top:8px}
+.pop.form .pop-ask{display:none}
+.pop iframe{display:none;width:100%;height:min(780px,calc(100dvh - 84px));border:0;background:#F3F7FC}
+.pop.form iframe{display:block}
+@media(max-width:600px){.pop{margin-bottom:12px}}
+</style>
+<dialog class="pop" id="pop" aria-labelledby="pop-h">
+  <div class="pop-in">
+    <div class="pop-ask">
+      <h2 id="pop-h">Be first when RockServ opens</h2>
+      <p style="margin:12px 0 18px">We open in Gibraltar in January 2027. Join the list, or get your business on board.</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <a class="btn" href="/join" data-form="263623487676067" data-title="Tell me when RockServ opens">I need a trade</a>
+        <a class="btn alt" href="/join#business" data-form="263623301687054" data-title="Join RockServ as a business">I run a business</a>
+        <button type="button" class="pop-no" data-close>No thanks</button>
+      </div>
+    </div>
+    <iframe title="Sign-up form"></iframe>
+    <button type="button" class="pop-x" data-close aria-label="Close">✕</button>
+  </div>
+</dialog>
+<script>
+// Shows once, 6 seconds after the page opens, then not again for 30 days.
+(function(){
+  var pop=document.getElementById('pop'),KEY='rockserv-pop',DAYS=30;
+  if(!pop||!pop.showModal)return;
+  function seen(){try{return Date.now()-Number(localStorage.getItem(KEY)||0)<DAYS*864e5}catch(e){return false}}
+  function remember(){try{localStorage.setItem(KEY,String(Date.now()))}catch(e){}}
+  if(seen())return;
+  pop.addEventListener('close',remember);
+  pop.addEventListener('click',function(e){
+    if(e.target===pop||e.target.closest('[data-close]')){pop.close();return}
+    var a=e.target.closest('[data-form]');
+    if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;
+    e.preventDefault();remember();
+    var f=pop.querySelector('iframe');
+    f.title=a.dataset.title;f.src='https://form.jotform.com/'+a.dataset.form;
+    pop.classList.add('form');pop.querySelector('.pop-x').focus();
+  });
+  setTimeout(function(){if(!pop.open)pop.showModal()},6000);
+})();
+</script>
 </body>
 </html>
