@@ -7,7 +7,7 @@ import { DEFAULT_CATEGORIES } from '../data/categories';
 import { DEMO_MODE, buildDemoCompanies } from '../data/demoBusinesses';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { WEB_BASE_PATH } from '../lib/webBase';
-import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia } from '../lib/mediaUpload';
+import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia, uploadChatPhoto } from '../lib/mediaUpload';
 import { googleMapsUrl } from '../utils/maps';
 import { registerForPushNotifications, sendPushForEvent, unregisterPushToken } from '../lib/push';
 import { notify as notifyAlert } from '../utils/alert';
@@ -435,7 +435,6 @@ type BusinessListingRow = {
   id: string;
   business_id: string;
   name: string;
-  phone: string | null;
   category_ids: string[] | null;
   tagline: string | null;
   description: string | null;
@@ -482,7 +481,16 @@ async function edgeFunctionError(error: unknown, fallback: string): Promise<stri
 // Listing columns every listing read needs; status columns are added by the
 // reads that use them.
 const LISTING_COLUMNS =
-  'id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+  'id, name, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+
+// A listing's phone number is not something customers are given, so it does
+// not come with the listing. Null means it could not be loaded: saving a
+// listing with a blank in its place would wipe the number.
+async function fetchListingPhones(): Promise<Map<string, string> | null> {
+  const { data, error } = await supabase.rpc('listing_phones');
+  if (error || !data) return null;
+  return new Map((data as { listing_id: string; phone: string | null }[]).map((r) => [r.listing_id, r.phone ?? '']));
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
@@ -604,7 +612,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           description: l.description ?? '',
           rating,
           reviewCount,
-          phone: l.phone ?? '',
+          phone: '',
           yearsActive: 0,
           services: l.services ?? [],
           color: colorFromId(l.business_id),
@@ -718,12 +726,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMyListingIds(new Set());
       return;
     }
-    const { data, error } = await supabase
-      .from('business_listings')
-      .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason, closed_at`)
-      .eq('business_id', userId)
-      .order('created_at', { ascending: true });
-    if (!error && data) {
+    const [{ data, error }, phones] = await Promise.all([
+      supabase
+        .from('business_listings')
+        .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason, closed_at`)
+        .eq('business_id', userId)
+        .order('created_at', { ascending: true }),
+      fetchListingPhones(),
+    ]);
+    if (!error && data && phones) {
       setMyListingIds(new Set(data.map((l) => l.id as string)));
       setMyListings(
         data.filter((l) => !l.closed_at).map((l) => ({
@@ -732,7 +743,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           categoryIds: l.category_ids ?? [],
           tagline: l.tagline ?? '',
           description: l.description ?? '',
-          phone: l.phone ?? '',
+          phone: phones.get(l.id) ?? '',
           services: l.services ?? [],
           availableNow: !!l.available_now,
           liveBookingEnabled: !!l.live_booking_enabled,
@@ -749,12 +760,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshAdminListings = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('business_listings')
-      .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
-      .is('closed_at', null)
-      .order('created_at', { ascending: false });
-    if (error || !data) return;
+    const [{ data, error }, phones] = await Promise.all([
+      supabase
+        .from('business_listings')
+        .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
+        .is('closed_at', null)
+        .order('created_at', { ascending: false }),
+      fetchListingPhones(),
+    ]);
+    if (error || !data || !phones) return;
     setAdminListings(
       data.map((l) => ({
         id: l.id,
@@ -763,7 +777,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         categoryIds: l.category_ids ?? [],
         tagline: l.tagline ?? '',
         description: l.description ?? '',
-        phone: l.phone ?? '',
+        phone: phones.get(l.id) ?? '',
         services: l.services ?? [],
         availableNow: !!l.available_now,
         liveBookingEnabled: !!l.live_booking_enabled,
@@ -780,23 +794,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshBusinessListings = useCallback(async () => {
-    const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }] = await Promise.all([
+    const [{ data: listingRows, error: listingError }, { data: openIds }, { data: replyRows }] = await Promise.all([
       supabase
         .from('business_listings')
-        .select('id, business_id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
+        .select('id, business_id, name, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
         .is('closed_at', null),
-      supabase.from('businesses').select('id, is_approved, business_status'),
+      supabase.rpc('open_business_ids'),
       // Aggregates only, and only for listings with enough history to mean
       // anything — the function decides that, not us. A customer cannot read
       // anyone's requests, so this has to come back through the function.
       supabase.rpc('listing_response_times'),
     ]);
-    if (listingError || !listingRows || !bizRows) return;
-    const bizById = new Map(bizRows.map((b) => [b.id, b]));
-    const visible = listingRows.filter((l) => {
-      const biz = bizById.get(l.business_id);
-      return !!biz && biz.is_approved && biz.business_status === 'active';
-    });
+    if (listingError || !listingRows || !openIds) return;
+    const open = new Set(openIds as string[]);
+    const visible = listingRows.filter((l) => open.has(l.business_id));
     setRawBusinessListings(visible);
     setResponseTimes(
       new Map(
@@ -1714,22 +1725,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // The picker hands back a file:// path on this device. Storing that meant
   // the other side received a URI that means nothing on their phone, which is
-  // why every received image rendered as an empty box. Upload first, store the
-  // public URL.
+  // why every received image rendered as an empty box. Upload first, store
+  // where it went. ChatPhoto turns that into a link.
   const sendImageMessage = useCallback(
     async (requestId: string, sender: ChatMessageSender, imageUri: string) => {
       const { data: sessionData } = await supabase.auth.getSession();
       const userId = sessionData.session?.user.id;
       if (!userId) return { error: NOT_SIGNED_IN };
-      const { url, error: uploadError } = await uploadBusinessMedia(
-        userId,
-        imageUri,
-        `chat/${requestId}/${Date.now()}.jpg`
-      );
-      if (uploadError || !url) return { error: saveError() };
+      const { stored, error: uploadError } = await uploadChatPhoto(requestId, userId, imageUri);
+      if (uploadError || !stored) return { error: saveError() };
       const { data, error } = await supabase
         .from('chat_messages')
-        .insert({ request_id: requestId, sender, kind: 'image', image_uri: url })
+        .insert({ request_id: requestId, sender, kind: 'image', image_uri: stored })
         .select()
         .single();
       if (error) return { error: saveError(error) };
@@ -1882,7 +1889,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           booking_end_minute: profile.bookingEndMinute ?? 1020,
           booking_slot_minutes: profile.bookingSlotMinutes ?? 60,
         })
-        .select()
+        .select('id')
         .single();
       if (error || !data) return { error: error?.message ?? 'Could not create listing.' };
       sendPushForEvent(null, 'listing_submitted');

@@ -3,7 +3,6 @@ import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -25,6 +24,7 @@ import { MIN_CARD_PAYMENT, formatMoney, maxDeposit, tooSmallToCharge } from '../
 import { AcceptQuote } from './AcceptQuote';
 import { BusinessDetailsForm } from './BusinessDetailsForm';
 import { ChatSafety } from './ChatSafety';
+import { ChatPhoto } from './ChatPhoto';
 import { JobPaymentBar } from './JobPaymentBar';
 import { Button } from './ui';
 
@@ -380,7 +380,7 @@ export function ChatModal({
                   <View key={m.id} style={isMine ? styles.bubbleWrapMine : styles.bubbleWrapTheirs}>
                     {readOnly && <Text style={styles.senderLabel}>{senderLabel}</Text>}
                     <View style={[styles.imageBubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                      <Image source={{ uri: m.imageUri }} style={styles.chatImage} resizeMode="cover" />
+                      <ChatPhoto stored={m.imageUri} />
                     </View>
                   </View>
                 );
@@ -553,7 +553,6 @@ const styles = StyleSheet.create({
   bubbleTextMine: { color: colors.textInverse },
   seen: { fontSize: 11, color: colors.textMuted, marginTop: 2, marginRight: 4, alignSelf: 'flex-end' },
   imageBubble: { maxWidth: '70%', borderRadius: radius.md, padding: 4, marginBottom: 4 },
-  chatImage: { width: 200, height: 200, borderRadius: radius.sm, backgroundColor: colors.surfaceAlt },
   quoteCard: { maxWidth: '80%', borderRadius: radius.md, padding: spacing.md, marginBottom: 4, borderWidth: 1, borderColor: colors.border },
   quoteLabel: { fontSize: 10.5, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.4 },
   // Own-side bubbles are navy, so the default near-black text made the amount
