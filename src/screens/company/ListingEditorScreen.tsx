@@ -120,6 +120,7 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     fetchGalleryImages,
     addGalleryImage,
     removeGalleryImage,
+    instantBookingOn,
   } = useApp();
   const existing = listingId
     ? (isAdminEdit ? adminListings : myListings).find((l) => l.id === listingId)
@@ -447,89 +448,93 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
           </View>
         </Card>
 
-        <SectionLabel>Instant booking</SectionLabel>
-        <Card style={styles.availabilityCard}>
-          <View style={styles.availabilityRow}>
-            <Text style={styles.availabilityLabel}>Let customers book an open slot themselves</Text>
-            <Switch
-              value={!!profile.liveBookingEnabled}
-              onValueChange={(v) => setProfile((p) => ({ ...p, liveBookingEnabled: v }))}
-              trackColor={{ false: colors.border, true: colors.primary }}
-            />
-          </View>
-          <Text style={styles.availabilityHint}>
-            Off by default. Leave it off if you price a job before committing to a time — customers ask for a slot
-            and you confirm it. Turn it on for fixed-length work like a standard clean, where the time is the only
-            thing to agree.
-          </Text>
-
-          {profile.liveBookingEnabled && (
-            <View style={styles.bookingBox}>
-              <Text style={styles.bookingLabel}>Days you work</Text>
-              <View style={styles.chipWrap}>
-                {WEEKDAYS.map((day) => {
-                  const days = profile.bookingDays ?? DEFAULT_DAYS;
-                  const on = days.includes(day.iso);
-                  return (
-                    <Chip
-                      key={day.iso}
-                      label={day.label}
-                      selected={on}
-                      onPress={() =>
-                        setProfile((p) => {
-                          const current = p.bookingDays ?? DEFAULT_DAYS;
-                          const next = on ? current.filter((d) => d !== day.iso) : [...current, day.iso].sort();
-                          return { ...p, bookingDays: next };
-                        })
-                      }
-                    />
-                  );
-                })}
+        {instantBookingOn && (
+          <>
+            <SectionLabel>Instant booking</SectionLabel>
+            <Card style={styles.availabilityCard}>
+              <View style={styles.availabilityRow}>
+                <Text style={styles.availabilityLabel}>Let customers book an open slot themselves</Text>
+                <Switch
+                  value={!!profile.liveBookingEnabled}
+                  onValueChange={(v) => setProfile((p) => ({ ...p, liveBookingEnabled: v }))}
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                />
               </View>
-
-              <Text style={styles.bookingLabel}>First slot starts</Text>
-              <View style={styles.chipWrap}>
-                {HOURS.map((minute) => (
-                  <Chip
-                    key={`from-${minute}`}
-                    label={minuteLabel(minute)}
-                    selected={(profile.bookingStartMinute ?? 540) === minute}
-                    onPress={() => setProfile((p) => ({ ...p, bookingStartMinute: minute }))}
-                  />
-                ))}
-              </View>
-
-              <Text style={styles.bookingLabel}>Last slot ends by</Text>
-              <View style={styles.chipWrap}>
-                {HOURS.filter((m) => m > (profile.bookingStartMinute ?? 540)).map((minute) => (
-                  <Chip
-                    key={`to-${minute}`}
-                    label={minuteLabel(minute)}
-                    selected={(profile.bookingEndMinute ?? 1020) === minute}
-                    onPress={() => setProfile((p) => ({ ...p, bookingEndMinute: minute }))}
-                  />
-                ))}
-              </View>
-
-              <Text style={styles.bookingLabel}>How long is each slot</Text>
-              <View style={styles.chipWrap}>
-                {SLOT_LENGTHS.map((mins) => (
-                  <Chip
-                    key={mins}
-                    label={mins >= 60 ? `${mins / 60} hour${mins === 60 ? '' : 's'}` : `${mins} min`}
-                    selected={(profile.bookingSlotMinutes ?? 60) === mins}
-                    onPress={() => setProfile((p) => ({ ...p, bookingSlotMinutes: mins }))}
-                  />
-                ))}
-              </View>
-
               <Text style={styles.availabilityHint}>
-                {describeBooking(profile)} Anything already in your calendar — a RockServ job or your own private
-                work — takes its slot out automatically, so you can't be double-booked.
+                Off by default. Leave it off if you price a job before committing to a time — customers ask for a slot
+                and you confirm it. Turn it on for fixed-length work like a standard clean, where the time is the only
+                thing to agree.
               </Text>
-            </View>
-          )}
-        </Card>
+
+              {profile.liveBookingEnabled && (
+                <View style={styles.bookingBox}>
+                  <Text style={styles.bookingLabel}>Days you work</Text>
+                  <View style={styles.chipWrap}>
+                    {WEEKDAYS.map((day) => {
+                      const days = profile.bookingDays ?? DEFAULT_DAYS;
+                      const on = days.includes(day.iso);
+                      return (
+                        <Chip
+                          key={day.iso}
+                          label={day.label}
+                          selected={on}
+                          onPress={() =>
+                            setProfile((p) => {
+                              const current = p.bookingDays ?? DEFAULT_DAYS;
+                              const next = on ? current.filter((d) => d !== day.iso) : [...current, day.iso].sort();
+                              return { ...p, bookingDays: next };
+                            })
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.bookingLabel}>First slot starts</Text>
+                  <View style={styles.chipWrap}>
+                    {HOURS.map((minute) => (
+                      <Chip
+                        key={`from-${minute}`}
+                        label={minuteLabel(minute)}
+                        selected={(profile.bookingStartMinute ?? 540) === minute}
+                        onPress={() => setProfile((p) => ({ ...p, bookingStartMinute: minute }))}
+                      />
+                    ))}
+                  </View>
+
+                  <Text style={styles.bookingLabel}>Last slot ends by</Text>
+                  <View style={styles.chipWrap}>
+                    {HOURS.filter((m) => m > (profile.bookingStartMinute ?? 540)).map((minute) => (
+                      <Chip
+                        key={`to-${minute}`}
+                        label={minuteLabel(minute)}
+                        selected={(profile.bookingEndMinute ?? 1020) === minute}
+                        onPress={() => setProfile((p) => ({ ...p, bookingEndMinute: minute }))}
+                      />
+                    ))}
+                  </View>
+
+                  <Text style={styles.bookingLabel}>How long is each slot</Text>
+                  <View style={styles.chipWrap}>
+                    {SLOT_LENGTHS.map((mins) => (
+                      <Chip
+                        key={mins}
+                        label={mins >= 60 ? `${mins / 60} hour${mins === 60 ? '' : 's'}` : `${mins} min`}
+                        selected={(profile.bookingSlotMinutes ?? 60) === mins}
+                        onPress={() => setProfile((p) => ({ ...p, bookingSlotMinutes: mins }))}
+                      />
+                    ))}
+                  </View>
+
+                  <Text style={styles.availabilityHint}>
+                    {describeBooking(profile)} Anything already in your calendar — a RockServ job or your own private
+                    work — takes its slot out automatically, so you can't be double-booked.
+                  </Text>
+                </View>
+              )}
+            </Card>
+          </>
+        )}
 
         <SectionLabel>Phone</SectionLabel>
         <TextInput

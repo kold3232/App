@@ -19,7 +19,7 @@ type Props = NativeStackScreenProps<BrowseStackParamList, 'CompanyDetail'>;
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
 export default function CompanyDetailScreen({ route, navigation }: Props) {
-  const { businessListings, fetchGalleryImages, reviews } = useApp();
+  const { businessListings, fetchGalleryImages, reviews, instantBookingOn } = useApp();
   const company = businessListings.find((c) => c.id === route.params.companyId);
   const [gallery, setGallery] = useState<GalleryImage[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -44,6 +44,8 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
   );
 
   if (!company) return null;
+
+  const canBookTime = instantBookingOn && company.liveBookingEnabled;
 
   const prices = company.services.map((s) => s.priceFrom).filter((p): p is number => p != null);
   const lowestPrice = prices.length > 0 ? Math.min(...prices) : null;
@@ -107,7 +109,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         </View>
       )}
       <View style={isDesktop ? { gap: spacing.sm } : { flex: 1, gap: spacing.sm }}>
-        {company.liveBookingEnabled && (
+        {canBookTime && (
           <Button
             title="Book a time"
             variant="accent"
@@ -116,7 +118,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         )}
         <Button
           title="Request a quote"
-          variant={company.liveBookingEnabled ? 'outline' : 'accent'}
+          variant={canBookTime ? 'outline' : 'accent'}
           onPress={() =>
             navigation.navigate('RequestQuote', {
               companyId: company.id,

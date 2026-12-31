@@ -57,13 +57,14 @@ import {
 } from '../types';
 import { toDisplayName } from '../utils/name';
 import { NOT_SIGNED_IN, saveError } from '../utils/saveError';
+import { LEGAL_LAST_UPDATED } from '../data/legalContent';
 import { DEFAULT_CERTIFICATE_CATEGORIES, listingCertificateCheck } from '../lib/vetting';
 
 const STORAGE_KEYS = {
   mode: '@sortedforyou/mode',
   notifySignups: '@sortedforyou/notifySignups',
   categories: '@sortedforyou/categories',
-  hasAcceptedLegal: '@sortedforyou/hasAcceptedLegal',
+  legalAcceptance: '@sortedforyou/legalAcceptance',
   customerAccessGranted: '@sortedforyou/customerAccessGranted',
 };
 
@@ -173,9 +174,25 @@ export type SaveCategoryInput = {
   proposalId?: string;
 };
 
+// The last time somebody pressed "I agree" on this phone. It can come before
+// there is an account, so it waits here for the first one to sign in.
+type LegalAcceptance = {
+  version: string;
+  acceptedAt: string;
+  // Whose it is, once somebody has signed in.
+  userId?: string;
+  // True once the server has it.
+  recorded?: boolean;
+};
+
 type AppContextValue = {
   isReady: boolean;
+  // Somebody on this phone has accepted the current terms.
   hasAcceptedLegal: boolean;
+  // The account signed in now has not, though somebody else on this phone has.
+  accountMustAcceptLegal: boolean;
+  // Off until RockServ opens it for everybody.
+  instantBookingOn: boolean;
   acceptLegal: () => void;
   // The customer side is gated by a code while only businesses are being
   // tested. customerAccessGranted is true once this device has entered it, or
@@ -454,7 +471,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [paymentAccount, setPaymentAccount] = useState<PaymentAccountStatus>(NO_PAYMENT_ACCOUNT);
   const [isReady, setIsReady] = useState(false);
-  const [hasAcceptedLegal, setHasAcceptedLegal] = useState(false);
+  const [legalAcceptance, setLegalAcceptance] = useState<LegalAcceptance | null>(null);
+  const [accountMustAcceptLegal, setAccountMustAcceptLegal] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [instantBookingOn, setInstantBookingOn] = useState(false);
+  // New terms mean a new date, and everybody is asked again.
+  const hasAcceptedLegal = legalAcceptance?.version === LEGAL_LAST_UPDATED;
   const [customerAccessGranted, setCustomerAccessGranted] = useState(false);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const isAdminAuthenticated = isAdminUser;
@@ -593,12 +615,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     (async () => {
       try {
-        const [storedMode, storedSignups, storedCategories, storedHasAcceptedLegal, storedAccess] =
+        const [storedMode, storedSignups, storedCategories, storedLegalAcceptance, storedAccess] =
           await Promise.all([
             AsyncStorage.getItem(STORAGE_KEYS.mode),
             AsyncStorage.getItem(STORAGE_KEYS.notifySignups),
             AsyncStorage.getItem(STORAGE_KEYS.categories),
-            AsyncStorage.getItem(STORAGE_KEYS.hasAcceptedLegal),
+            AsyncStorage.getItem(STORAGE_KEYS.legalAcceptance),
             AsyncStorage.getItem(STORAGE_KEYS.customerAccessGranted),
           ]);
         if (storedAccess) setCustomerAccessGranted(JSON.parse(storedAccess));
@@ -608,7 +630,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
         if (storedSignups) setNotifySignups(JSON.parse(storedSignups));
         if (storedCategories) setBaseCategories(JSON.parse(storedCategories));
-        if (storedHasAcceptedLegal) setHasAcceptedLegal(JSON.parse(storedHasAcceptedLegal));
+        if (storedLegalAcceptance) setLegalAcceptance(JSON.parse(storedLegalAcceptance));
         // Asked every launch so that removing the code row opens the app for
         // everyone without anyone having to update it. A failure here leaves
         // whatever was stored, so a dropped connection does not lock out
@@ -1043,6 +1065,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const syncSession = async (session: { user: { id: string; email?: string } } | null) => {
       if (session) {
         setAuthEmail(session.user.email ?? null);
+        setAuthUserId(session.user.id);
         await Promise.all([
           fetchCustomerProfile(session.user.id),
           fetchBusinessAccount(session.user.id),
@@ -1054,6 +1077,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         registerForPushNotifications(session.user.id, { ask: modeRef.current !== 'customer' });
       } else {
         setAuthEmail(null);
+        setAuthUserId(null);
         setCustomerProfile(null);
         setBusinessAccount(null);
         setIsAdminUser(false);
@@ -1135,6 +1159,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     refreshReviews();
     refreshProposedCategories();
     refreshCategoryOverrides();
+    supabase
+      .from('app_settings')
+      .select('instant_booking_on')
+      .eq('id', 1)
+      .maybeSingle()
+      .then(({ data }) => setInstantBookingOn(!!data?.instant_booking_on));
   }, [refreshBusinessListings, refreshReviews, refreshProposedCategories, refreshCategoryOverrides]);
 
   // A business's own pending proposals only become visible to it once it is
@@ -1207,10 +1237,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return {};
   }, []);
 
-  const acceptLegal = useCallback(() => {
-    setHasAcceptedLegal(true);
-    AsyncStorage.setItem(STORAGE_KEYS.hasAcceptedLegal, JSON.stringify(true));
+  const saveLegalAcceptance = useCallback((next: LegalAcceptance) => {
+    setLegalAcceptance(next);
+    AsyncStorage.setItem(STORAGE_KEYS.legalAcceptance, JSON.stringify(next));
   }, []);
+
+  const acceptLegal = useCallback(() => {
+    setAccountMustAcceptLegal(false);
+    saveLegalAcceptance({
+      version: LEGAL_LAST_UPDATED,
+      acceptedAt: new Date().toISOString(),
+      userId: authUserId ?? undefined,
+    });
+  }, [authUserId, saveLegalAcceptance]);
+
+  // Puts the acceptance on the account's record. Anything that fails is left
+  // for the next time the app opens: a bad connection must not shut people out.
+  useEffect(() => {
+    setAccountMustAcceptLegal(false);
+    if (!isReady || !authUserId || !legalAcceptance || !hasAcceptedLegal) return;
+    let current = true;
+    (async () => {
+      if (!legalAcceptance.userId) {
+        // Accepted before signing in, so it belongs to this account. Saved
+        // first, so nobody else who signs in on this phone can be given it.
+        saveLegalAcceptance({ ...legalAcceptance, userId: authUserId });
+      } else if (legalAcceptance.userId !== authUserId) {
+        const { data, error } = await supabase
+          .from('legal_acceptances')
+          .select('version')
+          .eq('user_id', authUserId)
+          .eq('version', LEGAL_LAST_UPDATED)
+          .maybeSingle();
+        if (current && !error && !data) setAccountMustAcceptLegal(true);
+      } else if (!legalAcceptance.recorded) {
+        const { error } = await supabase.rpc('record_legal_acceptance', {
+          p_version: legalAcceptance.version,
+          p_accepted_at: legalAcceptance.acceptedAt,
+        });
+        if (current && !error) saveLegalAcceptance({ ...legalAcceptance, recorded: true });
+      }
+    })();
+    return () => {
+      current = false;
+    };
+  }, [isReady, authUserId, legalAcceptance, hasAcceptedLegal, saveLegalAcceptance]);
 
   const setMode = useCallback((next: UserMode | null) => {
     setModeState(next);
@@ -3187,6 +3258,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     () => ({
       isReady,
       hasAcceptedLegal,
+      accountMustAcceptLegal,
+      instantBookingOn,
       acceptLegal,
       customerAccessGranted,
       submitCustomerAccessCode,
@@ -3342,6 +3415,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [
       isReady,
       hasAcceptedLegal,
+      accountMustAcceptLegal,
+      instantBookingOn,
       acceptLegal,
       customerAccessGranted,
       submitCustomerAccessCode,

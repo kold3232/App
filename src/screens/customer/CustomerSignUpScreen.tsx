@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { ForgotPasswordLink } from '../../components/ForgotPasswordLink';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { MIN_PASSWORD_LENGTH, PASSWORD_RULE, isTooShort } from '../../utils/password';
 
 /**
  * onCancel/intro are set when this opens as a sheet over the app (a guest
@@ -28,7 +29,7 @@ export default function CustomerSignUpScreen({ onCancel, intro }: { onCancel?: (
       ? email.trim().length > 0 && password.length > 0
       : name.trim().length > 0 &&
         email.trim().length > 0 &&
-        password.length >= 6 &&
+        password.length >= MIN_PASSWORD_LENGTH &&
         phone.trim().length > 0 &&
         address.trim().length > 0;
 
@@ -130,12 +131,13 @@ export default function CustomerSignUpScreen({ onCancel, intro }: { onCancel?: (
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                  placeholder={mode === 'signup' ? PASSWORD_RULE : 'Your password'}
                   placeholderTextColor={colors.textFaint}
                   selectionColor={colors.primary}
                   autoCapitalize="none"
                   secureTextEntry
                 />
+                {mode === 'signup' && isTooShort(password) && <Text style={styles.tooShort}>{PASSWORD_RULE}, please.</Text>}
               </View>
             </>
           )}
@@ -210,6 +212,7 @@ const styles = StyleSheet.create({
   field: { paddingVertical: spacing.sm },
   fieldBorder: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 2 },
   input: { fontSize: 15, color: colors.text, marginTop: 6, padding: 0 },
+  tooShort: { fontSize: 12.5, color: colors.danger, marginTop: 6 },
   cancel: { marginTop: spacing.lg, alignSelf: 'center' },
   cancelText: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
 });

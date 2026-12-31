@@ -2,7 +2,7 @@ import { NavigationContainer, createNavigationContainerRef } from '@react-naviga
 import { useBrowserBack } from '../lib/useBrowserBack';
 import { usePushTaps } from '../lib/usePushTaps';
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { colors } from '../theme';
 import { DesktopAuthShell } from '../components/DesktopAuthShell';
@@ -21,7 +21,7 @@ import EmployeeAuthScreen from '../screens/employee/EmployeeAuthScreen';
 const navigationRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
-  const { isReady, hasAcceptedLegal, mode, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted, setMode } =
+  const { isReady, hasAcceptedLegal, accountMustAcceptLegal, mode, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted, setMode } =
     useApp();
   useBrowserBack(navigationRef);
   usePushTaps(navigationRef, mode, isReady && !authLoading, () => setMode('admin'));
@@ -62,6 +62,14 @@ export default function RootNavigator() {
         isAdminAuthenticated ? <AdminNavigator /> : <DesktopAuthShell><AdminLoginScreen /></DesktopAuthShell>
       ) : (
         <ModeSelectScreen />
+      )}
+      {/* A second account on this phone, which has not accepted for itself.
+          On top rather than instead, so whatever was half filled in
+          underneath is still there afterwards. */}
+      {!passwordRecovery && hasAcceptedLegal && accountMustAcceptLegal && (
+        <View style={StyleSheet.absoluteFill}>
+          <DesktopAuthShell><LegalConsentScreen /></DesktopAuthShell>
+        </View>
       )}
     </NavigationContainer>
   );

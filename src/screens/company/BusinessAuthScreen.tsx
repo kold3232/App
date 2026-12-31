@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 import { ForgotPasswordLink } from '../../components/ForgotPasswordLink';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { MIN_PASSWORD_LENGTH, PASSWORD_RULE, isTooShort } from '../../utils/password';
 
 // On the website a business registers its interest and RockServ calls it back.
 // Accounts are still created in the phone app, and existing ones can log in here.
@@ -26,7 +27,7 @@ export default function BusinessAuthScreen() {
     ? name.trim().length > 0 && phone.trim().length > 0
     : mode === 'login'
       ? email.trim().length > 0 && password.length > 0
-      : name.trim().length > 0 && email.trim().length > 0 && password.length >= 6 && phone.trim().length > 0;
+      : name.trim().length > 0 && email.trim().length > 0 && password.length >= MIN_PASSWORD_LENGTH && phone.trim().length > 0;
 
   async function handleSubmit() {
     setLoading(true);
@@ -145,11 +146,12 @@ export default function BusinessAuthScreen() {
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
-                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Your password'}
+                  placeholder={mode === 'signup' ? PASSWORD_RULE : 'Your password'}
                   placeholderTextColor={colors.textFaint}
                   selectionColor={colors.primary}
                   secureTextEntry
                 />
+                {mode === 'signup' && isTooShort(password) && <Text style={styles.tooShort}>{PASSWORD_RULE}, please.</Text>}
               </View>
             </>
           )}
@@ -219,6 +221,7 @@ const styles = StyleSheet.create({
   field: { paddingVertical: spacing.sm },
   fieldBorder: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 2 },
   input: { fontSize: 15, color: colors.text, marginTop: 6, padding: 0 },
+  tooShort: { fontSize: 12.5, color: colors.danger, marginTop: 6 },
   newHere: { marginTop: spacing.xl, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.border },
   newHereTitle: { fontSize: 16, fontWeight: '800', color: colors.text },
   newHereText: { fontSize: 13.5, color: colors.textMuted, lineHeight: 19, marginTop: 4, marginBottom: spacing.md },
