@@ -5,6 +5,7 @@ import { Button, Card, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
+import { MIN_PASSWORD_LENGTH, PASSWORD_RULE, isTooShort } from '../../utils/password';
 
 /**
  * Shown when the app has been opened by a password reset link. The link has
@@ -18,9 +19,9 @@ export default function ResetPasswordScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const tooShort = password.length > 0 && password.length < 6;
+  const tooShort = isTooShort(password);
   const mismatch = confirmPassword.length > 0 && password !== confirmPassword;
-  const canSubmit = password.length >= 6 && password === confirmPassword;
+  const canSubmit = password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword;
 
   async function handleSave() {
     setSaving(true);
@@ -51,7 +52,7 @@ export default function ResetPasswordScreen() {
           </View>
           <Text style={styles.title}>Set a new password</Text>
           <Text style={styles.subtitle}>
-            {authEmail ? `For ${authEmail}.` : ''} Pick something you will remember — at least 6 characters.
+            {authEmail ? `For ${authEmail}.` : ''} Pick something you will remember — at least {MIN_PASSWORD_LENGTH} characters.
           </Text>
         </View>
 
@@ -62,7 +63,7 @@ export default function ResetPasswordScreen() {
               style={styles.input}
               value={password}
               onChangeText={setPassword}
-              placeholder="At least 6 characters"
+              placeholder={PASSWORD_RULE}
               placeholderTextColor={colors.textFaint}
               selectionColor={colors.primary}
               secureTextEntry

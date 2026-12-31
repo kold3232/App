@@ -1,6 +1,9 @@
 export type LegalSection = { heading: string; body: string };
 
 // Kept in step with the website's terms.html and privacy.html.
+// This date is also the version saved against each account that accepts, so
+// changing it asks everybody to accept again. Change it whenever the meaning
+// changes, and leave it alone for a spelling fix.
 export const LEGAL_LAST_UPDATED = '28 December 2026';
 
 export const TERMS_SECTIONS: LegalSection[] = [

@@ -45,6 +45,7 @@ select test.server();
 select test.ok('a report outlives the account that made it', (select count(*) = 1 and bool_and(customer_id is null and reason = 'Never came') from public.job_reports));
 
 -- One team, one diary: two listings, one business, the same hour
+update public.app_settings set instant_booking_on = true;
 insert into public.business_listings (id, business_id, name, listing_status, live_booking_enabled, booking_days) values
   ('d0000000-0000-0000-0000-000000000021', test.who('painter'), 'Walls', 'approved', true, '{1,2,3,4,5,6,7}'),
   ('d0000000-0000-0000-0000-000000000022', test.who('painter'), 'Fences', 'approved', true, '{1,2,3,4,5,6,7}');

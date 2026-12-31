@@ -6,6 +6,7 @@ import { ForgotPasswordLink } from '../../components/ForgotPasswordLink';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { MIN_PASSWORD_LENGTH, PASSWORD_RULE, isTooShort } from '../../utils/password';
 
 export default function EmployeeAuthScreen() {
   const { signInEmployee, signUpEmployee, redeemEmployeeInvite, setMode, authEmail, signOutEmployee } = useApp();
@@ -92,11 +93,12 @@ export default function EmployeeAuthScreen() {
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="At least 6 characters"
+                  placeholder={mode === 'signup' ? PASSWORD_RULE : 'Your password'}
                   placeholderTextColor={colors.textFaint}
                   selectionColor={colors.primary}
                   secureTextEntry
                 />
+                {mode === 'signup' && isTooShort(password) && <Text style={styles.tooShort}>{PASSWORD_RULE}, please.</Text>}
               </View>
             </Card>
             <View style={{ height: spacing.lg }} />
@@ -104,7 +106,7 @@ export default function EmployeeAuthScreen() {
               title={mode === 'login' ? 'Log in' : 'Create account'}
               onPress={handleAuth}
               loading={loading}
-              disabled={email.trim().length === 0 || password.length < 6}
+              disabled={email.trim().length === 0 || password.length < (mode === 'signup' ? MIN_PASSWORD_LENGTH : 1)}
             />
             {mode === 'login' && <ForgotPasswordLink email={email} />}
           </>
@@ -158,6 +160,7 @@ const styles = StyleSheet.create({
   field: { paddingVertical: spacing.sm },
   fieldBorder: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 2 },
   input: { fontSize: 15, color: colors.text, marginTop: 6, padding: 0 },
+  tooShort: { fontSize: 12.5, color: colors.danger, marginTop: 6 },
   codeInput: {
     fontSize: 28,
     fontWeight: '800',

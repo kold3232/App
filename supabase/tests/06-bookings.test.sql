@@ -3,6 +3,9 @@ create function test.book(who text, listing text, slot timestamptz) returns text
   select format($q$insert into public.service_requests (listing_id, customer_id, company_name, category_name, type, customer_display_name, area, job_details, scheduled_for, status)
     values (%L, %L, 'Test', 'Plumbers', 'instant', 'T.', 'Town Centre', '', %L, 'accepted')$q$, listing, test.who(who), slot) $$;
 
+-- Off for launch (see 29), so open it first.
+select test.server();
+update public.app_settings set instant_booking_on = true;
 select test.login('plumber');
 update public.business_listings set live_booking_enabled = true, booking_days = '{1,2,3,4,5,6,7}'
   where id = 'd0000000-0000-0000-0000-000000000001';
