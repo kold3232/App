@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -73,6 +73,15 @@ function blankProfile(defaultPhone: string): Omit<CompanyProfile, 'id'> {
   };
 }
 
+/** The listing as it is now, except for the fields changed on this screen since it was last loaded. */
+function keepTyped<T extends object>(typed: T, before: T, now: T): T {
+  const result = { ...now };
+  for (const key of Object.keys(typed) as (keyof T)[]) {
+    if (JSON.stringify(typed[key]) !== JSON.stringify(before[key])) result[key] = typed[key];
+  }
+  return result;
+}
+
 async function pickImage() {
   if (Platform.OS !== 'web') {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -141,8 +150,14 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     notify('Suggestion sent', 'An admin will review it. You’ll see it here once it’s approved.');
   }
 
+  // The listing is loaded again after a photo upload, and whenever the app
+  // refreshes. What has been typed and not saved yet has to survive that.
+  const loaded = useRef(existing);
   useEffect(() => {
-    if (existing) setProfile(existing);
+    if (!existing) return;
+    const before = loaded.current;
+    loaded.current = existing;
+    setProfile((typed) => (before ? keepTyped(typed, before, existing) : existing));
   }, [existing]);
 
   useEffect(() => {
