@@ -59,8 +59,6 @@ function describeBooking(profile: { bookingDays?: number[]; bookingStartMinute?:
   return `Customers will see ${perDay} slot${perDay === 1 ? '' : 's'} a day on ${names}, ${minuteLabel(start)} to ${minuteLabel(end)}.`;
 }
 
-const PRICE_OPTIONS: CompanyProfile['priceRange'][] = ['£', '££', '£££'];
-
 function blankProfile(defaultPhone: string): Omit<CompanyProfile, 'id'> {
   return {
     name: '',
@@ -68,7 +66,6 @@ function blankProfile(defaultPhone: string): Omit<CompanyProfile, 'id'> {
     tagline: '',
     description: '',
     phone: defaultPhone,
-    priceRange: '££',
     services: [],
   };
 }
@@ -427,13 +424,6 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             )}
           </View>
         )}
-
-        <SectionLabel>Price range</SectionLabel>
-        <View style={styles.chipWrap}>
-          {PRICE_OPTIONS.map((p) => (
-            <Chip key={p} label={p} selected={profile.priceRange === p} onPress={() => setProfile((prev) => ({ ...prev, priceRange: p }))} />
-          ))}
-        </View>
 
         <SectionLabel>Availability indicator</SectionLabel>
         <Card style={styles.availabilityCard}>

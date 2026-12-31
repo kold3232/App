@@ -404,7 +404,6 @@ type BusinessListingRow = {
   category_ids: string[] | null;
   tagline: string | null;
   description: string | null;
-  price_range: string | null;
   services: ServiceLineRow[] | null;
   available_now: boolean | null;
   live_booking_enabled: boolean | null;
@@ -448,7 +447,7 @@ async function edgeFunctionError(error: unknown, fallback: string): Promise<stri
 // Listing columns every listing read needs; status columns are added by the
 // reads that use them.
 const LISTING_COLUMNS =
-  'id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+  'id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
@@ -565,7 +564,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           description: l.description ?? '',
           rating,
           reviewCount,
-          priceRange: (l.price_range ?? '££') as Company['priceRange'],
           phone: l.phone ?? '',
           yearsActive: 0,
           services: l.services ?? [],
@@ -695,7 +693,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tagline: l.tagline ?? '',
           description: l.description ?? '',
           phone: l.phone ?? '',
-          priceRange: (l.price_range ?? '££') as CompanyProfile['priceRange'],
           services: l.services ?? [],
           availableNow: !!l.available_now,
           liveBookingEnabled: !!l.live_booking_enabled,
@@ -727,7 +724,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         tagline: l.tagline ?? '',
         description: l.description ?? '',
         phone: l.phone ?? '',
-        priceRange: (l.price_range ?? '££') as CompanyProfile['priceRange'],
         services: l.services ?? [],
         availableNow: !!l.available_now,
         liveBookingEnabled: !!l.live_booking_enabled,
@@ -747,7 +743,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }] = await Promise.all([
       supabase
         .from('business_listings')
-        .select('id, business_id, name, phone, category_ids, tagline, description, price_range, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
+        .select('id, business_id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
         .is('closed_at', null),
       supabase.from('businesses').select('id, is_approved, business_status'),
       // Aggregates only, and only for listings with enough history to mean
@@ -1786,7 +1782,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tagline: profile.tagline,
           description: profile.description,
           phone: profile.phone,
-          price_range: profile.priceRange,
           services: profile.services,
           available_now: !!profile.availableNow,
           live_booking_enabled: !!profile.liveBookingEnabled,
@@ -1819,7 +1814,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tagline: profile.tagline,
           description: profile.description,
           phone: profile.phone,
-          price_range: profile.priceRange,
           services: profile.services,
           available_now: !!profile.availableNow,
           live_booking_enabled: !!profile.liveBookingEnabled,
@@ -1895,7 +1889,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tagline: profile.tagline,
           description: profile.description,
           phone: profile.phone,
-          price_range: profile.priceRange,
           services: profile.services,
           available_now: !!profile.availableNow,
           live_booking_enabled: !!profile.liveBookingEnabled,

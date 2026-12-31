@@ -180,7 +180,6 @@ const styles = StyleSheet.create({
   tagline: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 7, gap: 6 },
   dot: { color: colors.textFaint },
-  priceRange: { fontSize: 13, color: colors.textMuted, fontWeight: '700' },
   chevron: { alignSelf: 'center' },
   comingSoonSection: { marginTop: spacing.xl },
   comingSoonHeading: {
