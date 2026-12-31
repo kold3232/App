@@ -232,13 +232,11 @@ const TRADES: Record<string, TradeConfig> = {
   },
 };
 
-const PRICE_RANGES: Company['priceRange'][] = ['£', '££', '££', '£££'];
-
 // Deterministic so ratings and prices don't reshuffle on every re-render.
 // FNV-1a plus a murmur3 finalizer: a plain `hash * 31 + char` loop leaves the
 // low bits barely mixed, and since every id shares the `demo-<trade>-` prefix
-// the small moduli below collapsed onto a handful of values — ten plumbers
-// all priced ££, years landing only on 1, 9 and 17.
+// the small moduli below collapsed onto a handful of values — years
+// landing only on 1, 9 and 17.
 function seededValue(seed: string, salt: number, min: number, max: number) {
   let hash = 2166136261 ^ salt;
   for (let i = 0; i < seed.length; i += 1) {
@@ -274,7 +272,6 @@ export function buildDemoCompanies(): Company[] {
         description: trade.description,
         rating: ratingWhole / 10,
         reviewCount: seededValue(id, i + 7, 6, 184),
-        priceRange: PRICE_RANGES[seededValue(id, i + 3, 0, PRICE_RANGES.length - 1)],
         phone: `+350 ${seededValue(id, i + 11, 54000000, 56999999)}`,
         yearsActive: seededValue(id, i + 5, 1, 24),
         services: trade.services,

@@ -168,7 +168,7 @@ export default function CategoryListScreen({ navigation }: Props) {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         {b.reviewCount === 0 && <NewBadge />}
                         <Text style={styles.featureMeta} numberOfLines={1}>
-                          {categories.find((c) => c.id === b.categoryIds[0])?.name ?? ''} · {b.priceRange}
+                          {categories.find((c) => c.id === b.categoryIds[0])?.name ?? ''}
                         </Text>
                       </View>
                     </View>

@@ -7,16 +7,12 @@ import { gridCardWidth, useGridColumns, useIsDesktop } from '../../lib/layout';
 import { Card, Chip, EmptyState, RatingBadge, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
-import { Company } from '../../types';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { describeReplySpeed } from '../../utils/waiting';
 
 type Props = NativeStackScreenProps<BrowseStackParamList, 'CompanyList'>;
 
 type SortOption = 'rating' | 'reviews';
-type PriceFilter = 'any' | Company['priceRange'];
-
-const PRICE_FILTERS: PriceFilter[] = ['any', '£', '££', '£££'];
 
 export default function CompanyListScreen({ route, navigation }: Props) {
   const isDesktop = useIsDesktop();
@@ -33,25 +29,21 @@ export default function CompanyListScreen({ route, navigation }: Props) {
   );
 
   const [query, setQuery] = useState('');
-  const [priceFilter, setPriceFilter] = useState<PriceFilter>('any');
   const [sortBy, setSortBy] = useState<SortOption>('rating');
 
   const companies = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allCompanies
       .filter((c) => {
-        const matchesQuery =
+        return (
           q.length === 0 ||
           c.name.toLowerCase().includes(q) ||
           c.tagline.toLowerCase().includes(q) ||
-          c.services.some((s) => s.name.toLowerCase().includes(q));
-        const matchesPrice = priceFilter === 'any' || c.priceRange === priceFilter;
-        return matchesQuery && matchesPrice;
+          c.services.some((s) => s.name.toLowerCase().includes(q))
+        );
       })
       .sort((a, b) => (sortBy === 'rating' ? b.rating - a.rating : b.reviewCount - a.reviewCount));
-  }, [allCompanies, query, priceFilter, sortBy]);
-
-  const hasActiveFilters = query.length > 0 || priceFilter !== 'any';
+  }, [allCompanies, query, sortBy]);
 
   return (
     <View style={styles.container}>
@@ -97,18 +89,6 @@ export default function CompanyListScreen({ route, navigation }: Props) {
               <Chip label="Most reviewed" selected={sortBy === 'reviews'} onPress={() => setSortBy('reviews')} />
             </View>
 
-            <SectionLabel>Price</SectionLabel>
-            <View style={styles.chipWrap}>
-              {PRICE_FILTERS.map((p) => (
-                <Chip
-                  key={p}
-                  label={p === 'any' ? 'Any' : p}
-                  selected={priceFilter === p}
-                  onPress={() => setPriceFilter(p)}
-                />
-              ))}
-            </View>
-
             <Text style={styles.resultCount}>
               {companies.length} {companies.length === 1 ? 'result' : 'results'}
             </Text>
@@ -118,7 +98,7 @@ export default function CompanyListScreen({ route, navigation }: Props) {
           <EmptyState
             icon="search-outline"
             title="No matches"
-            subtitle={hasActiveFilters ? 'Try clearing a filter or searching something else.' : 'No companies yet in this category.'}
+            subtitle={query ? 'Try searching something else.' : 'No companies yet in this category.'}
           />
         }
         ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
@@ -179,6 +159,5 @@ const styles = StyleSheet.create({
   tagline: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', marginTop: 7, gap: 6 },
   dot: { color: colors.textFaint },
-  priceRange: { fontSize: 13, color: colors.textMuted, fontWeight: '700' },
   years: { fontSize: 12, color: colors.textMuted },
 });

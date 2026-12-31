@@ -50,7 +50,6 @@ export type Company = {
   description: string;
   rating: number;
   reviewCount: number;
-  priceRange: '£' | '££' | '£££';
   phone: string;
   yearsActive: number;
   services: ServiceLine[];
@@ -319,7 +318,6 @@ export type CompanyProfile = {
   tagline: string;
   description: string;
   phone: string;
-  priceRange: '£' | '££' | '£££';
   services: ServiceLine[];
   availableNow?: boolean;
   liveBookingEnabled?: boolean;

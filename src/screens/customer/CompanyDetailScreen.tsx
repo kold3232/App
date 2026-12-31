@@ -79,7 +79,6 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
       </View>
       <View style={styles.metaRow}>
         <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
-        <Text style={styles.meta}>{company.priceRange}</Text>
         <View style={styles.availabilityRow}>
           <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
           <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>

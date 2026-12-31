@@ -67,8 +67,7 @@ export function BusinessCard({
         </Text>
         <View style={styles.metaRow}>
           <Text style={styles.meta} numberOfLines={1}>
-            {tradeName ? `${tradeName} · ` : ''}
-            {company.priceRange}
+            {tradeName}
           </Text>
           <View style={styles.availability}>
             <View style={[styles.dot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
