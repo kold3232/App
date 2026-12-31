@@ -372,8 +372,8 @@ Deno.serve(async (req) => {
     }
     const since = new Date().toISOString();
     const { sent, noPhone } = await deliver(admin, recipients, { requestId, event });
-    const chat = event === 'new_message' || event === 'quote_sent';
-    const emails: EmailAlert[] = noPhone.map((r) => ({ ...r, requestId, chat, body: r.emailBody ?? r.body }));
+    const about = event === 'new_message' ? 'message' : event === 'quote_sent' ? 'quote' : undefined;
+    const emails: EmailAlert[] = noPhone.map((r) => ({ ...r, requestId, about, body: r.emailBody ?? r.body }));
     // After the answer has gone back, so nobody's app waits for it.
     if (emails.length > 0) {
       EdgeRuntime.waitUntil(

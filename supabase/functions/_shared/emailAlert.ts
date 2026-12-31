@@ -1,7 +1,7 @@
 // The email somebody gets about a job when they have no phone to notify,
 // because they only use RockServ in a browser.
 //
-// One email per chat until they open it. The database keeps count, in
+// One email per chat until they open it, and one for every quote. The database keeps count, in
 // claim_email_alert, so a busy conversation cannot fill anybody's inbox.
 import { appUrl, sendEmail } from './email.ts';
 
@@ -10,7 +10,7 @@ import { appUrl, sendEmail } from './email.ts';
 export const WAIT_MS = 60_000;
 
 const WHY =
-  'You are getting this because you use RockServ in a browser, where app notifications are not available. We send one email about each chat until you open it.';
+  'You are getting this because you use RockServ in a browser, where app notifications are not available. Apart from new quotes, we send one email about each chat until you open it.';
 
 export type EmailAlert = {
   userId: string;
@@ -19,8 +19,8 @@ export type EmailAlert = {
   side?: 'customer' | 'business';
   title: string;
   body: string;
-  /** About a message or a quote, so reading the chat is what settles it. */
-  chat?: boolean;
+  /** Reading a message or a quote is what settles it. Every quote is emailed. */
+  about?: 'message' | 'quote';
   /** Too important to hold back because an earlier email is unopened. */
   always?: boolean;
 };
@@ -34,7 +34,7 @@ export async function emailAlert(admin: any, alert: EmailAlert, since: string): 
       const { data: due, error } = await admin.rpc('claim_email_alert', {
         p_request_id: requestId,
         p_user_id: userId,
-        p_chat: !!alert.chat,
+        p_about: alert.about ?? 'other',
         p_since: since,
       });
       if (error) throw error;

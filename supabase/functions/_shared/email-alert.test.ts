@@ -4,7 +4,7 @@ function same(what: string, got: unknown, want: unknown) {
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
 }
 
-const alert: EmailAlert = { userId: 'ana', requestId: 'job-1', side: 'customer', title: 'New message', body: 'A & B <Plumbing> replied.', chat: true };
+const alert: EmailAlert = { userId: 'ana', requestId: 'job-1', side: 'customer', title: 'New message', body: 'A & B <Plumbing> replied.', about: 'message' };
 
 async function run(change: Partial<EmailAlert>, { due = true, status = 200 } = {}) {
   const emails: any[] = [];
