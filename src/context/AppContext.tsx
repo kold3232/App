@@ -80,6 +80,19 @@ export const RESET_PASSWORD_REDIRECT =
 // In a browser the recovery tokens sit in the address bar, where they would be
 // saved to history, synced across devices and shown to anyone looking at the
 // screen. Once read, they are wiped from the URL.
+/** Straight away in the app, or once this browser tab is the one on screen. */
+function untilTabIsLookedAt(): Promise<void> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined' || document.visibilityState === 'visible') return Promise.resolve();
+  return new Promise((done) => {
+    const check = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', check);
+      done();
+    };
+    document.addEventListener('visibilitychange', check);
+  });
+}
+
 function clearAuthParamsFromAddressBar() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
   window.history.replaceState(null, '', `${WEB_BASE_PATH}/`);
@@ -944,6 +957,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const markChatRead = useCallback(async (requestId: string) => {
+    // A chat left open in a browser tab nobody is looking at has not been read,
+    // and saying so would stop the email that brings them back to it.
+    await untilTabIsLookedAt();
     setChatThreads((prev) => prev.map((t) => (t.requestId === requestId ? { ...t, unread: 0 } : t)));
     await supabase.rpc('mark_chat_read', { p_request_id: requestId });
   }, []);
