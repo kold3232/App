@@ -72,6 +72,8 @@ export type Company = {
   replySampleCount?: number;
   // Admin-curated position; higher sorts first, ties fall back to rating.
   displayPriority: number;
+  // One of the first 20 businesses to sign. Shown as a badge.
+  founder?: boolean;
 };
 
 export type GalleryImage = {
@@ -364,8 +366,11 @@ export type Employee = {
   acceptedAt?: string;
 };
 
-// A business asking to be allowed staff accounts. Seats are granted by hand,
-// so there is no plan or price attached — an admin decides the number.
+// Founders get some free, everyone else pays for each. Used counts people
+// invited but not signed up yet.
+export type TeamSeats = { free: number; paid: number; used: number };
+
+// A business asking for seats to pay for. An admin agrees the number with them.
 export type EmployeeAccessRequest = {
   id: string;
   businessId: string;
