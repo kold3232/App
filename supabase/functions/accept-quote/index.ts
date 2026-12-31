@@ -40,6 +40,12 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (jobError) throw jobError;
     if (!job || job.customer_id !== customerId) return json({ error: 'This is not your quote.' }, 403);
+    // Asked as the customer, because the answer depends on who blocked whom.
+    const { data: block, error: blockError } = await caller.rpc('chat_block', { p_request_id: requestId });
+    if (blockError) throw blockError;
+    if (block) {
+      return json({ error: block === 'me' ? `You have blocked ${job.company_name}. Unblock them first if you want to accept.` : 'This quote can no longer be accepted.' }, 409);
+    }
     const { data: quote, error: quoteError } = await admin
       .from('chat_messages')
       .select('id, amount, deposit_amount, extra, text')

@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { Agreement, ChatMessageSender, ServiceRequest } from '../types';
+import { Agreement, ChatBlock, ChatMessageSender, ServiceRequest } from '../types';
 import { useIsDesktop } from '../lib/layout';
 import { colors, radius, shadow, spacing } from '../theme';
 import { notify } from '../utils/alert';
@@ -24,6 +24,7 @@ import { blockedMessageFor } from '../utils/contactFilter';
 import { MIN_CARD_PAYMENT, formatMoney, maxDeposit, tooSmallToCharge } from '../utils/money';
 import { AcceptQuote } from './AcceptQuote';
 import { BusinessDetailsForm } from './BusinessDetailsForm';
+import { ChatSafety } from './ChatSafety';
 import { JobPaymentBar } from './JobPaymentBar';
 import { Button } from './ui';
 
@@ -55,6 +56,7 @@ export function ChatModal({
     subscribeToRequest,
     chatThreads,
     markChatRead,
+    fetchChatBlock,
   } = useApp();
   const [text, setText] = useState('');
   const [showQuoteForm, setShowQuoteForm] = useState(false);
@@ -62,7 +64,8 @@ export function ChatModal({
   const [depositAmount, setDepositAmount] = useState('');
   const [extraWork, setExtraWork] = useState('');
   // What fills the window instead of the conversation, if anything.
-  const [page, setPage] = useState<{ kind: 'accept'; quoteId: string } | { kind: 'agreed'; agreement: Agreement } | { kind: 'details' } | null>(null);
+  const [page, setPage] = useState<{ kind: 'accept'; quoteId: string } | { kind: 'agreed'; agreement: Agreement } | { kind: 'details' } | { kind: 'safety' } | null>(null);
+  const [block, setBlock] = useState<ChatBlock>(null);
   const [agreements, setAgreements] = useState<Agreement[]>([]);
   const [sendingImage, setSendingImage] = useState(false);
   const [savingQuote, setSavingQuote] = useState(false);
@@ -74,6 +77,13 @@ export function ChatModal({
       refreshRequests();
     }
   }, [visible, request.id, refreshMessages, refreshRequests]);
+
+  const refreshBlock = useCallback(() => {
+    if (!readOnly) void fetchChatBlock(request.id).then(setBlock);
+  }, [readOnly, request.id, fetchChatBlock]);
+  useEffect(() => {
+    if (visible) refreshBlock();
+  }, [visible, refreshBlock]);
 
   // Live while the thread is open, and torn down when it closes so a device
   // isn't holding a socket open for a conversation nobody is looking at.
@@ -124,6 +134,8 @@ export function ChatModal({
       // Put it back, ahead of anything typed in the meantime.
       setText((typedSince) => (typedSince ? `${body}\n${typedSince}` : body));
       notify('Message not sent', error);
+      // It may be because the other side has just blocked this one.
+      refreshBlock();
     }
   }
 
@@ -192,6 +204,7 @@ export function ChatModal({
     setSavingQuote(false);
     if (error) {
       notify('Quote not sent', error);
+      refreshBlock();
       return;
     }
     setQuoteAmount('');
@@ -218,7 +231,10 @@ export function ChatModal({
       setSendingImage(true);
       const { error } = await sendImageMessage(request.id, perspective, result.assets[0].uri);
       setSendingImage(false);
-      if (error) notify('Photo not sent', error);
+      if (error) {
+        notify('Photo not sent', error);
+        refreshBlock();
+      }
     }
   }
 
@@ -250,14 +266,25 @@ export function ChatModal({
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>
-              {page?.kind === 'accept' ? 'Accept this quote' : page?.kind === 'agreed' ? 'What was agreed' : page?.kind === 'details' ? 'Your business details' : otherPartyName}
+              {page?.kind === 'accept' ? 'Accept this quote' : page?.kind === 'agreed' ? 'What was agreed' : page?.kind === 'details' ? 'Your business details' : page?.kind === 'safety' ? 'Report or block' : otherPartyName}
             </Text>
             <Text style={styles.subtitle}>
               Case #{request.caseNumber} · {request.categoryName}
             </Text>
             {readOnly && <Text style={styles.readOnlyBadge}>Admin view — read only</Text>}
           </View>
-          <Pressable onPress={onClose} hitSlop={12} style={styles.closeButton}>
+          {!readOnly && !page && (
+            <Pressable
+              onPress={() => setPage({ kind: 'safety' })}
+              hitSlop={6}
+              style={[styles.closeButton, { marginRight: spacing.sm }]}
+              accessibilityRole="button"
+              accessibilityLabel="Report or block"
+            >
+              <Ionicons name="ellipsis-horizontal" size={20} color={colors.text} />
+            </Pressable>
+          )}
+          <Pressable onPress={onClose} hitSlop={6} style={styles.closeButton} accessibilityRole="button" accessibilityLabel="Close chat">
             <Ionicons name="close" size={22} color={colors.text} />
           </Pressable>
         </View>
@@ -278,6 +305,10 @@ export function ChatModal({
             }}
             onCancel={closePage}
           />
+        )}
+
+        {page?.kind === 'safety' && (
+          <ChatSafety request={request} perspective={perspective} block={block} onBlockChange={refreshBlock} onClose={closePage} />
         )}
 
         {!page && showMaskNotice && (
@@ -335,7 +366,7 @@ export function ChatModal({
                             </Pressable>
                           )}
                         </View>
-                      ) : !readOnly && perspective === 'customer' && isLatest && !!m.extra === !!request.quoteAccepted && (request.status === 'pending' || request.status === 'accepted') ? (
+                      ) : !readOnly && !block && perspective === 'customer' && isLatest && !!m.extra === !!request.quoteAccepted && (request.status === 'pending' || request.status === 'accepted') ? (
                         <View style={{ marginTop: spacing.sm }}>
                           <Button title="Read and accept" onPress={() => setPage({ kind: 'accept', quoteId: m.id })} />
                         </View>
@@ -366,7 +397,7 @@ export function ChatModal({
             })}
           </ScrollView>
 
-          {!readOnly && perspective === 'business' && (request.status === 'pending' || request.status === 'accepted') &&
+          {!readOnly && !block && perspective === 'business' && (request.status === 'pending' || request.status === 'accepted') &&
             (showQuoteForm ? (
               <View style={styles.quoteForm}>
                 {request.quoteAccepted && (
@@ -423,7 +454,21 @@ export function ChatModal({
 
           <JobPaymentBar request={request} perspective={perspective} readOnly={readOnly} />
 
-          {!readOnly && (
+          {!readOnly && block && (
+            <View style={styles.blockedRow}>
+              <Text style={styles.blockedText}>
+                {block === 'me'
+                  ? `You blocked ${otherPartyName}. Neither of you can send messages.`
+                  : 'Messages are turned off in this chat. If you need help with a job, email support@rockserv.gi.'}
+              </Text>
+              {block === 'me' && (
+                <Pressable onPress={() => setPage({ kind: 'safety' })} hitSlop={8} accessibilityRole="button">
+                  <Text style={styles.agreedLink}>Unblock</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+          {!readOnly && !block && (
             <View style={styles.inputRow}>
               <Pressable style={styles.attachButton} onPress={handlePickImage} disabled={sendingImage}>
                 {sendingImage ? (
@@ -578,6 +623,16 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  blockedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  blockedText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.textMuted },
   attachButton: {
     width: 40,
     height: 40,

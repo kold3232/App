@@ -213,7 +213,10 @@ export type JobMoney = {
 export type UnpaidJob = { requestId: string; caseNumber: number; companyName: string; customerName: string; due: number; dueSince: string; canPay: boolean };
 
 /** A money problem Stripe has told us about that needs somebody on the team. */
-export type AdminAlert = { key: string; title: string; body: string; createdAt: string };
+export type AdminAlert = { key: string; title: string; body: string; requestId?: string; createdAt: string };
+
+/** Who blocked whom in a chat, seen from this side of it. */
+export type ChatBlock = 'me' | 'them' | null;
 
 // Where a business is up to with Stripe. charges_enabled is the one that
 // matters: an account can exist, and have submitted everything, and still not

@@ -3,6 +3,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
+import { ChatModal } from '../../components/ChatModal';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
@@ -35,6 +36,7 @@ export default function AdminQueueScreen() {
   const [reports, setReports] = useState<JobReport[]>([]);
   const [reportNote, setReportNote] = useState<Record<string, string>>({});
   const [alerts, setAlerts] = useState<AdminAlert[]>([]);
+  const [openChatId, setOpenChatId] = useState<string | null>(null);
   const [unpaid, setUnpaid] = useState<UnpaidJob[]>([]);
   const loadReports = useCallback(() => {
     void fetchUnpaidJobs().then(setUnpaid);
@@ -77,8 +79,13 @@ export default function AdminQueueScreen() {
   const unanswered = requests.filter(
     (r) => r.status === 'pending' && !r.firstBusinessReplyAt && new Date(r.createdAt).getTime() < twoDaysAgo
   ).length;
+  // Both kinds are kept in one list, and told apart by how the key starts.
+  const chatAlerts = alerts.filter((a) => a.key.startsWith('chat-'));
+  const paymentAlerts = alerts.filter((a) => !a.key.startsWith('chat-'));
+  const openChat = requests.find((r) => r.id === openChatId) ?? null;
   const tiles: { label: string; count: number; icon: keyof typeof Ionicons.glyphMap; go?: () => void }[] = [
-    { label: 'Payment problems', count: alerts.length, icon: 'card-outline' },
+    { label: 'Payment problems', count: paymentAlerts.length, icon: 'card-outline' },
+    { label: 'Chat reports', count: chatAlerts.length, icon: 'chatbubble-ellipses-outline' },
     { label: 'Not paid', count: unpaid.length, icon: 'hourglass-outline' },
     { label: 'Cancelling after start', count: requests.filter((r) => r.shareAskedAt && !r.shareSettledAt && !r.cancelledAt).length, icon: 'cut-outline', go: () => navigation.navigate('Cases') },
     { label: 'New businesses', count: pending.length, icon: 'business-outline' },
@@ -197,18 +204,26 @@ export default function AdminQueueScreen() {
                 </Pressable>
               ))}
             </View>
-            {alerts.length > 0 && (
-              <View style={styles.seatSection}>
-                <SectionLabel>Payment problems</SectionLabel>
-                {alerts.map((alert) => (
+            {[
+              { label: 'Chat reports and blocks', icon: 'chatbubble-ellipses-outline' as const, list: chatAlerts },
+              { label: 'Payment problems', icon: 'card-outline' as const, list: paymentAlerts },
+            ].filter((group) => group.list.length > 0).map((group) => (
+              <View key={group.label} style={styles.seatSection}>
+                <SectionLabel>{group.label}</SectionLabel>
+                {group.list.map((alert) => (
                   <Card key={alert.key} style={{ marginTop: spacing.sm }}>
                     <View style={styles.reportHead}>
-                      <Ionicons name="card-outline" size={18} color={colors.danger} />
+                      <Ionicons name={group.icon} size={18} color={colors.danger} />
                       <Text style={styles.businessName}>{alert.title}</Text>
                     </View>
                     <Text style={styles.contact}>{alert.body}</Text>
                     <Text style={styles.submitted}>{new Date(alert.createdAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</Text>
                     <View style={styles.actions}>
+                      {group.list === chatAlerts && requests.some((r) => r.id === alert.requestId) && (
+                        <View style={{ flex: 1 }}>
+                          <Button title="Open chat" variant="outline" onPress={() => setOpenChatId(alert.requestId ?? null)} />
+                        </View>
+                      )}
                       <View style={{ flex: 1 }}>
                         <Button title="Sorted" onPress={() => handleAlert(alert.key)} />
                       </View>
@@ -216,7 +231,7 @@ export default function AdminQueueScreen() {
                   </Card>
                 ))}
               </View>
-            )}
+            ))}
             {reports.length > 0 && (
               <View style={styles.seatSection}>
                 <SectionLabel>Customer reports</SectionLabel>
@@ -522,6 +537,9 @@ export default function AdminQueueScreen() {
           );
         }}
       />
+      {openChat && (
+        <ChatModal visible onClose={() => setOpenChatId(null)} request={openChat} perspective="business" readOnly />
+      )}
     </Screen>
   );
 }
