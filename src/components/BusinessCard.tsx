@@ -3,7 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, shadow, spacing } from '../theme';
 import { Company } from '../types';
 import { describeReplySpeed } from '../utils/waiting';
-import { NewBadge, RatingBadge } from './ui';
+import { FounderBadge, NewBadge, RatingBadge } from './ui';
 
 // A business's initials on its own colour: stands in for a logo.
 export function BusinessTile({ name, color, size }: { name: string; color: string; size: number }) {
@@ -57,6 +57,11 @@ export function BusinessCard({
             </View>
           )}
         </View>
+        {company.founder && (
+          <View style={styles.founderBadge}>
+            <FounderBadge onPhoto />
+          </View>
+        )}
         <View style={styles.tileWrap}>
           <BusinessTile name={company.name} color={company.color} size={44} />
         </View>
@@ -88,6 +93,7 @@ const styles = StyleSheet.create({
   photoWrap: { height: 170 },
   photo: { width: '100%', height: '100%' },
   photoBadge: { position: 'absolute', top: 12, left: 12 },
+  founderBadge: { position: 'absolute', top: 12, right: 12 },
   ratingPill: { backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   tileWrap: {
     position: 'absolute',

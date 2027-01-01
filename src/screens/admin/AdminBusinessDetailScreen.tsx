@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, ListingStatusPill, SectionLabel } from '../../components/ui';
 import { CommissionPlanEditor } from '../../components/CommissionPlanEditor';
+import { TeamSeatsEditor } from '../../components/TeamSeatsEditor';
 import { useApp } from '../../context/AppContext';
 import { BusinessDocument, CommissionSummary } from '../../types';
 import { listingCertificateCheck, vettingChecks } from '../../lib/vetting';
@@ -51,6 +52,7 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
     }
   }
 
+  const [planSaves, setPlanSaves] = useState(0);
   const [summary, setSummary] = useState<CommissionSummary | null>(null);
   const loadSummary = useCallback(() => {
     fetchCommissionSummary(route.params.businessId).then(setSummary);
@@ -419,7 +421,19 @@ export default function AdminBusinessDetailScreen({ route, navigation }: Props) 
             <Text style={styles.line}>Commission paid to date: £{business.commissionPaid.toFixed(2)}</Text>
           </>
         )}
-        <CommissionPlanEditor businessId={businessId} onSaved={loadSummary} />
+        <CommissionPlanEditor
+          businessId={businessId}
+          onSaved={() => {
+            loadSummary();
+            setPlanSaves((n) => n + 1);
+          }}
+        />
+      </Card>
+
+      <Card style={{ marginTop: spacing.md }}>
+        <SectionLabel>Team seats</SectionLabel>
+        {/* Reloads when they become a founder, or stop being one. */}
+        <TeamSeatsEditor key={planSaves} businessId={businessId} />
       </Card>
 
       {business.applicationStatus === 'rejected' && business.rejectionReason ? (

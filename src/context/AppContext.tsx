@@ -29,6 +29,7 @@ import {
   CategoryGroupId,
   Employee,
   EmployeeAccessRequest,
+  TeamSeats,
   EmployeeStatus,
   ChatBlock,
   ChatMessage,
@@ -387,7 +388,12 @@ type AppContextValue = {
   ) => Promise<{ error?: string }>;
   // Manager side of the multi-account system.
   employees: Employee[];
+  // Seats this business has, free and paid together, and how many are free.
   employeeSeats: number;
+  freeSeats: number;
+  // Admin: a business's seats, and how many it pays for.
+  fetchTeamSeats: (businessId: string) => Promise<TeamSeats | null>;
+  setPaidSeats: (businessId: string, paid: number) => Promise<{ error?: string }>;
   refreshEmployees: () => Promise<void>;
   inviteEmployee: (input: { name: string; email: string; phone: string }) => Promise<{ error?: string; code?: string }>;
   setEmployeeStatus: (id: string, status: EmployeeStatus) => Promise<{ error?: string }>;
@@ -510,6 +516,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [businessAccount, setBusinessAccount] = useState<BusinessAccount | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeSeats, setEmployeeSeats] = useState(0);
+  const [freeSeats, setFreeSeats] = useState(0);
   const [myEmployment, setMyEmployment] = useState<Employee | null>(null);
   const [myEmployeeAccessRequest, setMyEmployeeAccessRequest] = useState<EmployeeAccessRequest | null>(null);
   const [employeeAccessRequests, setEmployeeAccessRequests] = useState<EmployeeAccessRequest[]>([]);
@@ -532,6 +539,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminBusinesses, setAdminBusinesses] = useState<AdminBusiness[]>([]);
   const [adminListings, setAdminListings] = useState<AdminListing[]>([]);
   const [rawBusinessListings, setRawBusinessListings] = useState<BusinessListingRow[]>([]);
+  const [founderListings, setFounderListings] = useState<Set<string>>(new Set());
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
   const [responseTimes, setResponseTimes] = useState<Map<string, { minutes: number; samples: number }>>(new Map());
@@ -623,6 +631,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           bookingSlotMinutes: l.booking_slot_minutes ?? 60,
           coverPhotoUrl: l.cover_photo_url ?? undefined,
           displayPriority: l.display_priority ?? 0,
+          founder: founderListings.has(l.id),
           medianReplyMinutes: replies?.minutes,
           replySampleCount: replies?.samples,
         };
@@ -633,7 +642,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Admin-set priority wins; everything else falls back to rating, so an
     // untouched marketplace still surfaces well-reviewed businesses first.
     return all.sort((a, b) => b.displayPriority - a.displayPriority || b.rating - a.rating);
-  }, [rawBusinessListings, reviews, responseTimes]);
+  }, [rawBusinessListings, reviews, responseTimes, founderListings]);
 
   useEffect(() => {
     (async () => {
@@ -818,6 +827,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       )
     );
+    // Only a badge, so the list does not wait for it.
+    const { data: founders } = await supabase.rpc('founder_listings');
+    if (founders) setFounderListings(new Set(founders as string[]));
   }, []);
 
   const refreshReviews = useCallback(async () => {
@@ -2888,7 +2900,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEmployees([]);
       return;
     }
-    const [{ data: staff }, { data: seatRow }, { data: reqRows }] = await Promise.all([
+    const [{ data: staff }, { data: seatRow }, { data: reqRows }, { data: seats }] = await Promise.all([
       supabase.from('business_employees').select('*').eq('business_id', userId).order('created_at'),
       supabase.from('businesses').select('employee_seats').eq('id', userId).maybeSingle(),
       supabase
@@ -2897,7 +2909,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .eq('business_id', userId)
         .order('created_at', { ascending: false })
         .limit(1),
+      supabase.rpc('team_seats'),
     ]);
+    setFreeSeats(Number((seats as any)?.free ?? 0));
     setEmployees((staff ?? []).map(mapEmployeeRow));
     setEmployeeSeats(seatRow?.employee_seats ?? 0);
     setMyEmployeeAccessRequest(reqRows && reqRows.length > 0 ? mapAccessRequestRow(reqRows[0]) : null);
@@ -3058,9 +3072,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!error && data) setEmployeeAccessRequests(data.map(mapAccessRequestRow));
   }, []);
 
+  const fetchTeamSeats = useCallback(async (businessId: string): Promise<TeamSeats | null> => {
+    const { data, error } = await supabase.rpc('team_seats', { p_business: businessId });
+    if (error || !data) return null;
+    const d = data as any;
+    return { free: Number(d.free), paid: Number(d.paid), used: Number(d.used) };
+  }, []);
+
+  const setPaidSeats = useCallback(async (businessId: string, paid: number): Promise<{ error?: string }> => {
+    const { error } = await supabase.rpc('set_paid_seats', { p_business: businessId, p_paid: paid });
+    return error ? { error: saveError(error) } : {};
+  }, []);
+
   const reviewEmployeeAccessRequest = useCallback(
     async (id: string, decision: { approve: boolean; seats?: number; note: string }) => {
       const target = employeeAccessRequests.find((r) => r.id === id);
+      // This is what grants the seats; the request row is only the paper trail.
+      if (decision.approve) {
+        if (!target) return { error: 'That request has gone. Refresh and try again.' };
+        const { error: seatError } = await setPaidSeats(target.businessId, decision.seats ?? 0);
+        if (seatError) return { error: seatError };
+      }
       const { error } = await supabase
         .from('employee_access_requests')
         .update({
@@ -3071,19 +3103,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .eq('id', id);
       if (error) return { error: error.message };
-      // Approving is what actually grants the seats; the request row is only
-      // the paper trail.
-      if (decision.approve && target) {
-        const { error: seatError } = await supabase
-          .from('businesses')
-          .update({ employee_seats: decision.seats ?? 0 })
-          .eq('id', target.businessId);
-        if (seatError) return { error: seatError.message };
-      }
       await refreshEmployeeAccessRequests();
       return {};
     },
-    [employeeAccessRequests, refreshEmployeeAccessRequests]
+    [employeeAccessRequests, refreshEmployeeAccessRequests, setPaidSeats]
   );
 
   // Free slots are worked out server-side: deciding them means reading the
@@ -3423,6 +3446,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVerificationStatus,
       employees,
       employeeSeats,
+      freeSeats,
+      fetchTeamSeats,
+      setPaidSeats,
       refreshEmployees,
       inviteEmployee,
       setEmployeeStatus,
@@ -3579,6 +3605,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVerificationStatus,
       employees,
       employeeSeats,
+      freeSeats,
+      fetchTeamSeats,
+      setPaidSeats,
       refreshEmployees,
       inviteEmployee,
       setEmployeeStatus,

@@ -129,6 +129,16 @@ export function NewBadge({ onPhoto }: { onPhoto?: boolean }) {
   );
 }
 
+// For the first 20 businesses to sign.
+export function FounderBadge({ onPhoto }: { onPhoto?: boolean }) {
+  return (
+    <View style={[styles.newBadge, styles.founderBadge, onPhoto && { paddingHorizontal: 10, paddingVertical: 4 }]}>
+      <Ionicons name="ribbon" size={12} color={colors.textInverse} />
+      <Text style={[styles.newBadgeText, { color: colors.textInverse }]}>Founding business</Text>
+    </View>
+  );
+}
+
 export function StatusBadge({ status }: { status: 'pending' | 'accepted' | 'declined' | 'completed' | 'cancelled' }) {
   const map = {
     pending: { bg: colors.pendingBg, fg: colors.pending, label: 'Pending' },
@@ -274,6 +284,7 @@ const styles = StyleSheet.create({
   ratingText: { fontWeight: '700', color: colors.text, fontSize: 13, marginRight: 3 },
   ratingCount: { color: colors.textMuted, fontSize: 12 },
   newBadge: { backgroundColor: colors.infoBg, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  founderBadge: { backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', gap: 4 },
   newBadgeText: { color: colors.info, fontWeight: '700', fontSize: 12 },
   statusBadge: {
     paddingVertical: 5,

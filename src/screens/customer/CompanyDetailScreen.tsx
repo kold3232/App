@@ -5,7 +5,7 @@ import { Dimensions, FlatList, Image, Modal, Platform, Pressable, SafeAreaView, 
 import { RowScroller } from '../../components/RowScroller';
 import { useIsDesktop } from '../../lib/layout';
 import { BusinessTile } from '../../components/BusinessCard';
-import { Button, Card, RatingBadge, SectionLabel } from '../../components/ui';
+import { Button, Card, FounderBadge, RatingBadge, SectionLabel } from '../../components/ui';
 import { ServiceChat } from '../../components/ServiceChat';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
@@ -81,6 +81,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
       </View>
       <View style={styles.metaRow}>
         <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
+        {company.founder && <FounderBadge />}
         <View style={styles.availabilityRow}>
           <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
           <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
