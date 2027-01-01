@@ -13,6 +13,9 @@ import { sendToMany } from '../_shared/expoPush.ts';
 
 const TITLE_MAX = 60;
 const BODY_MAX = 240;
+// Offers have to say how to stop them. The app shows this in its preview too:
+// NOTICE_STOP_LINE in src/lib/notices.ts.
+const STOP_LINE = 'Turn offers off in Account.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function json(body: unknown, status = 200) {
@@ -41,6 +44,8 @@ Deno.serve(async (req) => {
     const ids = Array.isArray(input.businessIds) ? input.businessIds : [];
     if (!title || [...title].length > TITLE_MAX) return json({ error: `The title has to be 1 to ${TITLE_MAX} characters.` }, 400);
     if (!body || [...body].length > BODY_MAX) return json({ error: `The message has to be 1 to ${BODY_MAX} characters.` }, 400);
+    const kind = input.kind;
+    if (kind !== 'news' && kind !== 'offer') return json({ error: 'Say if it is news or an offer.' }, 400);
     const customers = input.customers ?? null;
     if (customers !== null && !['all', 'asked', 'new'].includes(customers)) return json({ error: 'Pick which customers.' }, 400);
     if (!UUID.test(String(input.id)) || (ids.length === 0 && !customers) || !ids.every((x: unknown) => typeof x === 'string' && UUID.test(x))) {
@@ -50,6 +55,7 @@ Deno.serve(async (req) => {
     const { data: started, error } = await admin.rpc('start_notice', {
       p_id: input.id,
       p_admin: callerId,
+      p_kind: kind,
       p_title: title,
       p_body: body,
       p_business_ids: ids,
@@ -60,12 +66,12 @@ Deno.serve(async (req) => {
     if (started.status === 'same_words') {
       return json({ error: 'Some of these people were sent exactly this in the last hour. Nothing was sent.' }, 409);
     }
-    if (started.status === 'nobody') return json({ error: 'None of these people can be sent a notification.' }, 409);
+    if (started.status === 'nobody') return json({ error: 'None of these people can be sent this.' }, 409);
 
     const phones = started.phones as { token: string; user_id: string; business: boolean }[];
     const { accepted, unsure } = await sendToMany(
       admin,
-      phones.map((p) => ({ token: p.token, title, body, data: { event: 'notice' } }))
+      phones.map((p) => ({ token: p.token, title, body: kind === 'offer' ? `${body}\n${STOP_LINE}` : body, data: { event: 'notice' } }))
     );
     const got = new Set(accepted);
     const count = (business: boolean) => new Set(phones.filter((p) => p.business === business && got.has(p.token)).map((p) => p.user_id)).size;

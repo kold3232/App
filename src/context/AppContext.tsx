@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { OFFERS_WORDING } from '../lib/offers';
 import { useStripe } from '../lib/stripe';
 import { createURL } from 'expo-linking';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -286,7 +287,8 @@ type AppContextValue = {
   signUpCustomer: (
     email: string,
     password: string,
-    profile: Omit<CustomerProfile, 'id' | 'email'>
+    profile: Omit<CustomerProfile, 'id' | 'email'>,
+    offers?: boolean
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
   // One login for every side. It opens the side asked for, or the one this
   // account does have when it does not have that; `stay` keeps them where they
@@ -297,7 +299,8 @@ type AppContextValue = {
   signUpBusiness: (
     email: string,
     password: string,
-    account: Omit<BusinessAccount, 'id' | 'email'>
+    account: Omit<BusinessAccount, 'id' | 'email'>,
+    offers?: boolean
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
   // Password reset. passwordRecovery is true only while the app has been
   // opened by a recovery link and a new password has not been set yet.
@@ -487,6 +490,9 @@ async function edgeFunctionError(error: unknown, fallback: string): Promise<stri
   }
   return fallback;
 }
+
+// The server writes the choice down as it makes the login.
+const offersAtSignUp = (agreed?: boolean) => (agreed ? { data: { offers_wording: OFFERS_WORDING } } : undefined);
 
 // Listing columns every listing read needs; status columns are added by the
 // reads that use them.
@@ -2139,7 +2145,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUpCustomer = useCallback(
-    async (email: string, password: string, profile: Omit<CustomerProfile, 'id' | 'email'>) => {
+    async (email: string, password: string, profile: Omit<CustomerProfile, 'id' | 'email'>, offers?: boolean) => {
       const { data: existing } = await supabase.auth.getSession();
       if (existing.session) {
         // Already logged in (e.g. as a business) — add a customer profile to the same account.
@@ -2160,7 +2166,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMode('customer');
         return {};
       }
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      const { data, error } = await supabase.auth.signUp({ email, password, options: offersAtSignUp(offers) });
       if (error) return { error: error.message };
       if (data.user && data.user.identities && data.user.identities.length === 0) {
         return { error: 'An account with this email already exists. Please log in instead.' };
@@ -2222,7 +2228,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUpBusiness = useCallback(
-    async (email: string, password: string, account: Omit<BusinessAccount, 'id' | 'email'>) => {
+    async (email: string, password: string, account: Omit<BusinessAccount, 'id' | 'email'>, offers?: boolean) => {
       const { data: existing } = await supabase.auth.getSession();
       let userId: string;
       let sessionEmail: string;
@@ -2231,7 +2237,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         userId = existing.session.user.id;
         sessionEmail = existing.session.user.email ?? email;
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        const { data, error } = await supabase.auth.signUp({ email, password, options: offersAtSignUp(offers) });
         if (error) return { error: error.message };
         if (data.user && data.user.identities && data.user.identities.length === 0) {
           return { error: 'An account with this email already exists. Please log in instead.' };

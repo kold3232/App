@@ -14,8 +14,10 @@ import {
   fetchSentNotices,
   newNoticeId,
   NOTICE_BODY_MAX,
+  NOTICE_STOP_LINE,
   NOTICE_TITLE_MAX,
   NoticeBusiness,
+  NoticeKind,
   sendNotice,
   SentNotice,
 } from '../../lib/notices';
@@ -44,10 +46,11 @@ export default function AdminNoticeScreen() {
   const { categories } = useApp();
   const isDesktop = useIsDesktop();
   const insets = useSafeAreaInsets();
+  const [kind, setKind] = useState<NoticeKind>('news');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<NoticeBusiness[] | null>(null);
-  const [counts, setCounts] = useState<CustomerCounts | null>(null);
+  const [allCounts, setCounts] = useState<CustomerCounts | null>(null);
   // Customers are off until asked for, so a note meant for businesses never
   // reaches them by accident.
   const [toBusinesses, setToBusinesses] = useState(true);
@@ -77,7 +80,10 @@ export default function AdminNoticeScreen() {
     }, [load])
   );
 
-  const all = audience ?? [];
+  // For an offer, only the ones who have agreed to offers are here at all.
+  const all = useMemo(() => (audience ?? []).filter((b) => kind === 'news' || b.offers), [audience, kind]);
+  const counts = allCounts?.[kind];
+  const shownBody = kind === 'offer' && body.trim() ? `${body.trim()}\n${NOTICE_STOP_LINE}` : body;
   const chosen = all.filter((b) => !left.has(b.id));
   const withPhone = chosen.filter((b) => b.hasPhone);
   const noPhone = chosen.filter((b) => !b.hasPhone);
@@ -93,12 +99,12 @@ export default function AdminNoticeScreen() {
 
   const groups = useMemo(() => {
     const byCategory = new Map<string, string[]>();
-    (audience ?? []).forEach((b) =>
+    all.forEach((b) =>
       (b.categoryIds.length ? b.categoryIds : [NO_CATEGORY]).forEach((c) => byCategory.set(c, [...(byCategory.get(c) ?? []), b.id]))
     );
     const nameOf = (id: string) => (id === NO_CATEGORY ? 'No category' : categories.find((c) => c.id === id)?.name ?? id);
     return [...byCategory].map(([id, ids]) => ({ id, name: nameOf(id), ids })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [audience, categories]);
+  }, [all, categories]);
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? id;
 
   const q = query.trim().toLowerCase();
@@ -124,7 +130,7 @@ export default function AdminNoticeScreen() {
     busy.current = true;
     setSending(true);
     setProblem('');
-    const result = await sendNotice(noticeId.current, title.trim(), body.trim(), toBusinesses ? chosen.map((b) => b.id) : [], toCustomers ? group : null);
+    const result = await sendNotice(noticeId.current, kind, title.trim(), body.trim(), toBusinesses ? chosen.map((b) => b.id) : [], toCustomers ? group : null);
     busy.current = false;
     setSending(false);
     if (result.kind === 'error') {
@@ -138,6 +144,7 @@ export default function AdminNoticeScreen() {
     setTitle('');
     setBody('');
     setToCustomers(false);
+    setKind('news');
     void load();
     if (result.kind === 'already') notify('Already sent', 'This one had already gone out, so it was not sent again. It is in the list of sent notifications.');
     else if (result.unsure) notify('Partly sent', 'Some phones gave no answer, so they may not have got it. Do not send it again straight away.');
@@ -149,6 +156,21 @@ export default function AdminNoticeScreen() {
 
   const write = (
     <>
+      <View style={styles.kinds}>
+        {([['news', 'App news'], ['offer', 'Offer']] as const).map(([id, label]) => (
+          <Pressable
+            key={id}
+            onPress={() => setKind(id)}
+            accessibilityRole="radio"
+            aria-checked={kind === id}
+            accessibilityLabel={label}
+            style={[styles.kind, kind === id && styles.kindOn]}
+          >
+            <Ionicons name={kind === id ? 'radio-button-on' : 'radio-button-off'} size={22} color={kind === id ? colors.info : colors.textFaint} />
+            <Text style={styles.kindText}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
       <Card>
         <Text style={styles.label}>Title</Text>
         <TextInput
@@ -176,12 +198,14 @@ export default function AdminNoticeScreen() {
         <View style={styles.rule}>
           <Ionicons name="information-circle-outline" size={17} color={colors.textMuted} />
           <Text style={styles.ruleText}>
-            Only for news about using RockServ, like changes and things to do. Apple does not allow offers or adverts unless people have agreed to get them.
+            {kind === 'offer'
+              ? 'Only goes to people who have said yes to offers. It ends with how to turn them off.'
+              : 'Changes to the app, the terms or how bookings work, and things to do. Anything that sells, like a discount or a nudge to book, has to go as an offer.'}
           </Text>
         </View>
       </Card>
       <SectionLabel>On their phone</SectionLabel>
-      <Banner title={title} body={body} />
+      <Banner title={title} body={shownBody} />
     </>
   );
 
@@ -212,12 +236,6 @@ export default function AdminNoticeScreen() {
       <Text style={styles.hint}>
         {counts[group].withPhone} with phone alerts, {counts[group].people - counts[group].withPhone} without.
       </Text>
-      <View style={styles.rule}>
-        <Ionicons name="information-circle-outline" size={17} color={colors.textMuted} />
-        <Text style={styles.ruleText}>
-          Only changes to the app, the terms or how bookings work. No offers, discounts or nudges to book: customers have to agree to those first.
-        </Text>
-      </View>
       <View style={{ height: spacing.sm }} />
       {GROUPS.map((g) => (
         <Pressable
@@ -238,7 +256,7 @@ export default function AdminNoticeScreen() {
 
   const list = all.length === 0 ? (
     <Card>
-      <Text style={styles.hint}>No approved businesses yet.</Text>
+      <Text style={styles.hint}>{kind === 'offer' ? 'No business has said yes to offers yet.' : 'No approved businesses yet.'}</Text>
     </Card>
   ) : (
     <Card>
@@ -333,7 +351,7 @@ export default function AdminNoticeScreen() {
       <Card>
         {history.map((n, i) => (
           <View key={n.id} style={[styles.sentRow, i > 0 && styles.sentBorder]}>
-            <Text style={styles.rowName}>{n.title}</Text>
+            <Text style={styles.rowName}>{n.title}{n.kind === 'offer' ? ' (offer)' : ''}</Text>
             <Text style={styles.sentBody}>{n.body}</Text>
             <Text style={[styles.hint, n.outcome !== 'sent' && { color: colors.danger }]}>
               {n.outcome === 'sent'
@@ -352,7 +370,7 @@ export default function AdminNoticeScreen() {
     </>
   );
 
-  if (failed && (!audience || !counts)) {
+  if (failed && (!audience || !allCounts)) {
     return (
       <View style={styles.page}>
         <EmptyState icon="cloud-offline-outline" title="Could not load this" subtitle="Check your connection and try again." />
@@ -362,8 +380,8 @@ export default function AdminNoticeScreen() {
       </View>
     );
   }
-  if (!audience || !counts) return <View style={styles.page} />;
-  if (all.length === 0 && counts.all.people === 0) {
+  if (!audience || !allCounts) return <View style={styles.page} />;
+  if (audience.length === 0 && allCounts.news.all.people === 0) {
     return (
       <View style={styles.page}>
         <EmptyState icon="notifications-outline" title="Nobody to send to yet" subtitle="Approved businesses and customers show up here." />
@@ -402,7 +420,7 @@ export default function AdminNoticeScreen() {
         <View style={[styles.backdrop, isDesktop && { justifyContent: 'center', alignItems: 'center' }]}>
           <View style={[styles.sheet, isDesktop ? styles.sheetDesktop : { paddingBottom: insets.bottom + spacing.lg }]}>
             <ScrollView bounces={false}>
-              <Text style={styles.sheetTitle}>Send to {goesTo}?</Text>
+              <Text style={styles.sheetTitle}>Send {kind === 'offer' ? 'this offer ' : ''}to {goesTo}?</Text>
               <Text style={styles.sheetText}>It goes to their phones straight away and cannot be taken back.</Text>
               {phonesC > 0 && (
                 <View style={styles.public}>
@@ -410,7 +428,7 @@ export default function AdminNoticeScreen() {
                   <Text style={styles.publicText}>{phonesB > 0 ? 'This goes to customers as well as businesses.' : 'This goes to customers.'}</Text>
                 </View>
               )}
-              <Banner title={title} body={body} />
+              <Banner title={title} body={shownBody} />
               {late && <Text style={styles.warn}>It is late in Gibraltar. Their phones will buzz now.</Text>}
               {missedB.length > 0 && (
                 <Text style={styles.sheetText}>

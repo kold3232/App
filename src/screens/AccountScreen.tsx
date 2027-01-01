@@ -10,6 +10,7 @@ import { BusinessDetailsForm } from '../components/BusinessDetailsForm';
 import { CustomerSignUpModal } from '../components/CustomerSignUpModal';
 import { DeleteAccountRow } from '../components/DeleteAccountRow';
 import { LegalTextModal } from '../components/LegalTextModal';
+import { OffersSwitch } from '../components/OffersSwitch';
 import { Screen } from '../components/Screen';
 import { useApp } from '../context/AppContext';
 import { LEGAL_LAST_UPDATED, PRIVACY_SECTIONS, TERMS_SECTIONS } from '../data/legalContent';
@@ -162,6 +163,7 @@ export default function AccountScreen({ standalone }: { standalone?: boolean }) 
             onPress={() => confirmAction('Log out', 'You will need to log in again to see your jobs and messages.', 'Log out', signOut)}
           />
         </View>
+        {side !== 'employee' && <OffersSwitch />}
         <Text style={styles.version}>RockServ · version {Constants.expoConfig?.version ?? ''}</Text>
         <DeleteAccountRow />
       </View>

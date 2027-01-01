@@ -1,7 +1,9 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 import { useApp } from '../context/AppContext';
 import { LEGAL_LAST_UPDATED, PRIVACY_SECTIONS, TERMS_SECTIONS } from '../data/legalContent';
+import { OFFERS_WORDING } from '../lib/offers';
 import { colors, spacing } from '../theme';
 import { notify } from '../utils/alert';
 import { MIN_PASSWORD_LENGTH, PASSWORD_RULE, isTooShort } from '../utils/password';
@@ -72,6 +74,7 @@ export function AccountForm({ side, inSheet }: { side: AccountSide; inSheet?: bo
   const [chosenStep, setStep] = useState<Step>(inSheet ? 'create' : 'login');
   const [values, setValues] = useState<Record<FieldName, string>>({ code: '', name: '', email: '', password: '', phone: '', address: '' });
   const [accessCode, setAccessCode] = useState('');
+  const [offers, setOffers] = useState(false);
   const [loading, setLoading] = useState(false);
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
 
@@ -147,6 +150,9 @@ export function AccountForm({ side, inSheet }: { side: AccountSide; inSheet?: bo
         : ['name', ...login, ...DETAILS[side].filter((f) => f !== 'name')]
       : login;
 
+  // Somebody signed in already has the switch on the Account page.
+  const askAboutOffers = creating && !signedIn && side !== 'employee';
+
   const ready = fields.every((f) =>
     f === 'password' && creating ? values.password.length >= MIN_PASSWORD_LENGTH : f === 'code' ? values.code.trim().length === 6 : values[f].trim().length > 0
   );
@@ -169,9 +175,9 @@ export function AccountForm({ side, inSheet }: { side: AccountSide; inSheet?: bo
 
     const { error, needsEmailConfirmation } =
       side === 'customer'
-        ? await signUpCustomer(authEmail ?? email, password, { name, phone, address: values.address.trim() })
+        ? await signUpCustomer(authEmail ?? email, password, { name, phone, address: values.address.trim() }, offers)
         : side === 'company'
-          ? await signUpBusiness(authEmail ?? email, password, { name, phone })
+          ? await signUpBusiness(authEmail ?? email, password, { name, phone }, offers)
           : signedIn
             ? {}
             : await signUpEmployee(email, password);
@@ -227,6 +233,13 @@ export function AccountForm({ side, inSheet }: { side: AccountSide; inSheet?: bo
           );
         })}
       </Card>
+
+      {askAboutOffers && (
+        <Pressable style={styles.offers} onPress={() => setOffers(!offers)} accessibilityRole="checkbox" aria-checked={offers} accessibilityLabel={OFFERS_WORDING}>
+          <Ionicons name={offers ? 'checkbox' : 'square-outline'} size={22} color={offers ? colors.info : colors.textFaint} />
+          <Text style={styles.offersText}>{OFFERS_WORDING}</Text>
+        </Pressable>
+      )}
 
       <View style={styles.button}>
         <Button
@@ -288,6 +301,8 @@ const styles = StyleSheet.create({
   fieldBorder: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: 2 },
   input: { fontSize: 16, color: colors.text, marginTop: 6, padding: 0 },
   tooShort: { fontSize: 12.5, color: colors.danger, marginTop: 6 },
+  offers: { flexDirection: 'row', gap: 10, marginTop: spacing.md, paddingHorizontal: 4 },
+  offersText: { flex: 1, fontSize: 13.5, lineHeight: 20, color: colors.slate700 },
   button: { marginTop: spacing.lg },
   legal: { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: spacing.md, lineHeight: 18 },
   legalLink: { textDecorationLine: 'underline' },
