@@ -10,23 +10,20 @@ import AdminNavigator from './AdminNavigator';
 import CompanyRootNavigator from './CompanyRootNavigator';
 import CustomerNavigator from './CustomerNavigator';
 import EmployeeNavigator from './EmployeeNavigator';
-import ModeSelectScreen from '../screens/ModeSelectScreen';
+import AccountScreen from '../screens/AccountScreen';
 import LegalConsentScreen from '../screens/legal/LegalConsentScreen';
 import AdminLoginScreen from '../screens/admin/AdminLoginScreen';
 import ResetPasswordScreen from '../screens/auth/ResetPasswordScreen';
-import CustomerAccessGateScreen from '../screens/customer/CustomerAccessGateScreen';
-import BusinessAuthScreen from '../screens/company/BusinessAuthScreen';
-import EmployeeAuthScreen from '../screens/employee/EmployeeAuthScreen';
 
 const navigationRef = createNavigationContainerRef();
 
 export default function RootNavigator() {
-  const { isReady, hasAcceptedLegal, accountMustAcceptLegal, mode, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted, setMode } =
+  const { isReady, hasAcceptedLegal, accountMustAcceptLegal, mode, authEmail, isAdminAuthenticated, customerProfile, businessAccount, myEmployment, passwordRecovery, authLoading, customerAccessGranted, setMode } =
     useApp();
   useBrowserBack(navigationRef);
   usePushTaps(navigationRef, mode, isReady && !authLoading, () => setMode('admin'));
 
-  if (!isReady || ((mode === 'customer' || mode === 'company' || mode === 'admin' || mode === 'employee') && authLoading)) {
+  if (!isReady || authLoading) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
         <ActivityIndicator color={colors.accent} size="large" />
@@ -41,32 +38,29 @@ export default function RootNavigator() {
           straight into the app without setting a password. */}
       {passwordRecovery ? (
         <DesktopAuthShell><ResetPasswordScreen /></DesktopAuthShell>
-      ) : !hasAcceptedLegal ? (
-        <DesktopAuthShell><LegalConsentScreen /></DesktopAuthShell>
-      ) : mode === 'customer' ? (
-        // The code comes before the sign-up screen, but not before an account
-        // that already exists — someone already using RockServ as a customer
-        // should not be shut out when the gate goes up.
-        !customerAccessGranted && !customerProfile ? (
-          <DesktopAuthShell><CustomerAccessGateScreen /></DesktopAuthShell>
-        ) : (
-          // Guests can browse straight away; an account is asked for only when
-          // they send a request (see SignUpSheet).
-          <CustomerNavigator />
-        )
-      ) : mode === 'company' ? (
-        businessAccount ? <CompanyRootNavigator /> : <DesktopAuthShell><BusinessAuthScreen /></DesktopAuthShell>
-      ) : mode === 'employee' ? (
-        myEmployment ? <EmployeeNavigator /> : <DesktopAuthShell><EmployeeAuthScreen /></DesktopAuthShell>
+      ) : mode === 'company' && businessAccount ? (
+        <CompanyRootNavigator />
+      ) : mode === 'employee' && myEmployment ? (
+        <EmployeeNavigator />
       ) : mode === 'admin' ? (
+        // Only reached signed out by tapping an admin alert. Otherwise admins
+        // log in like everybody else, and Admin appears on their Account page.
         isAdminAuthenticated ? <AdminNavigator /> : <DesktopAuthShell><AdminLoginScreen /></DesktopAuthShell>
+      ) : customerAccessGranted || customerProfile ? (
+        // Everybody else lands on Browse, logged in or not. An account is
+        // asked for only when they send a request (see SignUpSheet).
+        <CustomerNavigator />
       ) : (
-        <ModeSelectScreen />
+        // Customers are not let in yet, so there is nothing to browse: only the
+        // page where businesses and their teams log in, and a code can be used.
+        <DesktopAuthShell><AccountScreen standalone /></DesktopAuthShell>
       )}
-      {/* A second account on this phone, which has not accepted for itself.
+      {/* An account that has not agreed to the current terms: a second one on
+          this phone, or any of them after the terms change. Agreeing is part of
+          logging in and signing up, so it is not asked before looking around.
           On top rather than instead, so whatever was half filled in
           underneath is still there afterwards. */}
-      {!passwordRecovery && hasAcceptedLegal && accountMustAcceptLegal && (
+      {!passwordRecovery && !!authEmail && (!hasAcceptedLegal || accountMustAcceptLegal) && (
         <View style={StyleSheet.absoluteFill}>
           <DesktopAuthShell><LegalConsentScreen /></DesktopAuthShell>
         </View>

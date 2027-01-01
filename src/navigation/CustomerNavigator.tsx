@@ -4,7 +4,7 @@ import React from 'react';
 import MyRequestsScreen from '../screens/customer/MyRequestsScreen';
 import MessagesScreen from '../screens/customer/MessagesScreen';
 import { useApp } from '../context/AppContext';
-import ProfileScreen from '../screens/customer/ProfileScreen';
+import AccountScreen from '../screens/AccountScreen';
 import { colors } from '../theme';
 import BrowseNavigator from './BrowseNavigator';
 import { TabIcon } from './TabIcon';
@@ -54,7 +54,7 @@ export default function CustomerNavigator() {
         component={MessagesScreen}
         options={{ title: 'Messages', tabBarBadge: unreadMessages > 0 ? unreadMessages : undefined }}
       />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profile' }} />
+      <Tab.Screen name="Profile" options={{ title: 'Account' }}>{() => <AccountScreen />}</Tab.Screen>
     </Tab.Navigator>
   );
 }

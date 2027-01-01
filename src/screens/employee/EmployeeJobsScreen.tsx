@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import React, { useCallback, useMemo, useState } from 'react';
 import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Chip, EmptyState } from '../../components/ui';
-import { DeleteAccountRow } from '../../components/DeleteAccountRow';
 import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { colors, radius, spacing } from '../../theme';
@@ -11,7 +10,8 @@ import { confirmAction, notify } from '../../utils/alert';
 import { callNumber, googleMapsUrl, openInMaps } from '../../utils/maps';
 
 export default function EmployeeJobsScreen() {
-  const { requests, refreshRequests, setEmployeeJobDone, myEmployment, signOutEmployee } = useApp();
+  const { requests, refreshRequests, setEmployeeJobDone, myEmployment } = useApp();
+  const navigation = useNavigation<any>();
   const [filter, setFilter] = useState<'open' | 'done' | 'all'>('open');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -71,8 +71,8 @@ export default function EmployeeJobsScreen() {
                 <Text style={styles.title}>My jobs</Text>
                 <Text style={styles.subtitle}>{myEmployment?.name ? `Signed in as ${myEmployment.name}` : 'Staff account'}</Text>
               </View>
-              <Pressable onPress={signOutEmployee} hitSlop={12} style={styles.signOut}>
-                <Ionicons name="log-out-outline" size={20} color={colors.textMuted} />
+              <Pressable onPress={() => navigation.navigate('Account')} hitSlop={12} style={styles.account} accessibilityLabel="Account">
+                <Ionicons name="person-outline" size={19} color={colors.primary} />
               </Pressable>
             </View>
             <View style={styles.filterRow}>
@@ -89,7 +89,6 @@ export default function EmployeeJobsScreen() {
             subtitle="Jobs your manager assigns to you will show up in this list."
           />
         }
-        ListFooterComponent={<DeleteAccountRow />}
         ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
         renderItem={({ item }) => {
           const mapUrl = item.assignmentMapUrl || (item.contact ? googleMapsUrl(item.contact.address) : '');
@@ -169,7 +168,7 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'flex-start' },
   title: { fontSize: 22, fontWeight: '800', color: colors.text, letterSpacing: 0.1 },
   subtitle: { fontSize: 12.5, color: colors.textMuted, marginTop: 3 },
-  signOut: {
+  account: {
     width: 36,
     height: 36,
     borderRadius: radius.pill,
