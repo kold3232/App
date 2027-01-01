@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
     // Only a quote sent before businesses had to say who they are.
     if (!who) {
-      return json({ error: `${job.company_name} has to add its legal name and address before you can accept. Ask them in the chat to do it in Settings.` }, 409);
+      return json({ error: `${job.company_name} has to add its legal name and address before you can accept. Ask them in the chat to fill in Business details.` }, 409);
     }
     const deposit = quote.deposit_amount == null ? null : Number(quote.deposit_amount);
     if (deposit && !business?.stripe_charges_enabled) {

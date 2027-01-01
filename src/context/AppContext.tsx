@@ -282,16 +282,17 @@ type AppContextValue = {
     password: string,
     profile: Omit<CustomerProfile, 'id' | 'email'>
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
-  signInCustomer: (email: string, password: string) => Promise<{ error?: string }>;
-  signOutCustomer: () => Promise<void>;
+  // One login for every side. It opens the side asked for, or the one this
+  // account does have when it does not have that; `stay` keeps them where they
+  // are, for somebody logging in halfway through sending a request.
+  signIn: (email: string, password: string, side: UserMode, stay?: boolean) => Promise<{ error?: string }>;
+  signOut: () => Promise<void>;
   saveCustomerProfile: (profile: CustomerProfile) => Promise<{ error?: string }>;
   signUpBusiness: (
     email: string,
     password: string,
     account: Omit<BusinessAccount, 'id' | 'email'>
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
-  signInBusiness: (email: string, password: string) => Promise<{ error?: string }>;
-  signOutBusiness: () => Promise<void>;
   // Password reset. passwordRecovery is true only while the app has been
   // opened by a recovery link and a new password has not been set yet.
   sendPasswordReset: (email: string) => Promise<{ error?: string }>;
@@ -400,11 +401,9 @@ type AppContextValue = {
   ) => Promise<{ error?: string }>;
   // Employee side.
   myEmployment: Employee | null;
-  signInEmployee: (email: string, password: string) => Promise<{ error?: string }>;
   signUpEmployee: (email: string, password: string) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
   redeemEmployeeInvite: (code: string) => Promise<{ error?: string }>;
   setEmployeeJobDone: (requestId: string, done: boolean) => Promise<{ error?: string }>;
-  signOutEmployee: () => Promise<void>;
   deleteMyAccount: () => Promise<{ error?: string }>;
   // Admin side.
   employeeAccessRequests: EmployeeAccessRequest[];
@@ -681,6 +680,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .eq('id', userId)
       .maybeSingle();
     setCustomerProfile(!error && data ? data : null);
+    return !error && !!data;
   }, []);
 
   const fetchIsAdmin = useCallback(async (userId: string) => {
@@ -703,6 +703,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBusinessAccount(null);
       setEmployeeSeats(0);
     }
+    return !error && !!data;
   }, []);
 
   // An employee only ever has a row where user_id is their own auth id — the
@@ -716,6 +717,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .eq('status', 'active')
       .maybeSingle();
     setMyEmployment(!error && data ? mapEmployeeRow(data) : null);
+    return !error && !!data;
   }, []);
 
   const refreshMyListings = useCallback(async () => {
@@ -1102,7 +1104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ]);
         // Deliberately not awaited: a refused permission prompt or a missing
         // APNs key must not hold up the app opening.
-        registerForPushNotifications(session.user.id, { ask: modeRef.current !== 'customer' });
+        registerForPushNotifications(session.user.id, { ask: modeRef.current !== null && modeRef.current !== 'customer' });
       } else {
         setAuthEmail(null);
         setAuthUserId(null);
@@ -1314,11 +1316,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setMode = useCallback((next: UserMode | null) => {
     setModeState(next);
     // Admin is deliberately not persisted — closing the app while in admin
-    // mode should land back on the mode-select screen next time, not
+    // mode should land back on the side used before it next time, not
     // straight into (or in front of) the admin dashboard.
-    if (next === 'admin') return;
-    AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(next));
+    if (next !== 'admin') AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(next));
   }, []);
+
+  // Anyone working through RockServ needs to hear about jobs, so they are asked
+  // on reaching their side. Customers are asked once they have sent something.
+  useEffect(() => {
+    if (authUserId && (mode === 'company' || mode === 'employee' || mode === 'admin')) {
+      registerForPushNotifications(authUserId, { ask: true });
+    }
+  }, [authUserId, mode]);
 
   const signInAdmin = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -2095,6 +2104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .upsert({ id: userId, email: sessionEmail, ...profile });
         if (insertError) return { error: insertError.message };
         setCustomerProfile({ id: userId, email: sessionEmail, ...profile });
+        setMode('customer');
         return {};
       }
       const { data, error } = await supabase.auth.signUp({ email, password });
@@ -2110,25 +2120,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .upsert({ id: data.session.user.id, email, ...profile });
       if (insertError) return { error: insertError.message };
       setCustomerProfile({ id: data.session.user.id, email, ...profile });
+      setMode('customer');
       return {};
     },
-    []
+    [setMode]
   );
 
-  const signInCustomer = useCallback(async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
-    if (data.session) await fetchCustomerProfile(data.session.user.id);
-    return {};
-  }, [fetchCustomerProfile]);
+  const signIn = useCallback(
+    async (email: string, password: string, side: UserMode, stay?: boolean) => {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { error: error.message };
+      const userId = data.session?.user.id;
+      if (!userId) return { error: 'Sign in failed.' };
+      const [customer, company, employee, admin] = await Promise.all([
+        fetchCustomerProfile(userId),
+        fetchBusinessAccount(userId),
+        fetchMyEmployment(userId),
+        fetchIsAdmin(userId),
+      ]);
+      const has: Record<UserMode, boolean> = { customer, company, employee, admin };
+      const order: UserMode[] = ['company', 'employee', 'customer', 'admin'];
+      setMode(stay || has[side] ? side : order.find((m) => has[m]) ?? side);
+      return {};
+    },
+    [fetchCustomerProfile, fetchBusinessAccount, fetchMyEmployment, fetchIsAdmin, setMode]
+  );
 
-  const signOutCustomer = useCallback(async () => {
+  // Ends the session for every side at once, and goes back to browsing. The
+  // auth listener clears everything else this account had loaded.
+  const signOut = useCallback(async () => {
     await unregisterPushToken();
     await supabase.auth.signOut();
     setCustomerProfile(null);
     setBusinessAccount(null);
+    setMyEmployment(null);
     setAuthEmail(null);
-  }, []);
+    setMode(null);
+  }, [setMode]);
 
   const saveCustomerProfile = useCallback(async (profile: CustomerProfile) => {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -2170,20 +2198,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (insertError) return { error: insertError.message };
       sendPushForEvent(null, 'business_applied');
       await fetchBusinessAccount(userId);
+      setMode('company');
       refreshBusinessListings();
       return {};
     },
-    [fetchBusinessAccount, refreshBusinessListings]
-  );
-
-  const signInBusiness = useCallback(
-    async (email: string, password: string) => {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { error: error.message };
-      if (data.session) await fetchBusinessAccount(data.session.user.id);
-      return {};
-    },
-    [fetchBusinessAccount]
+    [fetchBusinessAccount, refreshBusinessListings, setMode]
   );
 
   // Supabase mails the link; RESET_PASSWORD_REDIRECT is where it lands. That
@@ -2212,14 +2231,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const cancelPasswordRecovery = useCallback(async () => {
     setPasswordRecovery(false);
     await supabase.auth.signOut();
-  }, []);
-
-  const signOutBusiness = useCallback(async () => {
-    await unregisterPushToken();
-    await supabase.auth.signOut();
-    setBusinessAccount(null);
-    setCustomerProfile(null);
-    setAuthEmail(null);
   }, []);
 
   const addNotifySignup = useCallback((categoryId: string, contact: string) => {
@@ -2976,16 +2987,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Multi-account: employee side ----------------------------------------
 
-  const signInEmployee = useCallback(
-    async (email: string, password: string) => {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { error: error.message };
-      if (data.session) await fetchMyEmployment(data.session.user.id);
-      return {};
-    },
-    [fetchMyEmployment]
-  );
-
   const signUpEmployee = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signUp({ email, password });
     if (error) return { error: error.message };
@@ -3007,9 +3008,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { error } = await supabase.rpc('redeem_employee_invite', { code });
       if (error) return { error: error.message };
       await fetchMyEmployment(userId);
+      setMode('employee');
       return {};
     },
-    [fetchMyEmployment]
+    [fetchMyEmployment, setMode]
   );
 
   // Purely an internal flag for the manager. Completing the job — and with it
@@ -3024,15 +3026,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshRequests]
   );
-
-  const signOutEmployee = useCallback(async () => {
-    await unregisterPushToken();
-    await supabase.auth.signOut();
-    setMyEmployment(null);
-    setAuthEmail(null);
-    setModeState(null);
-    AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(null));
-  }, []);
 
   // Apple requires an in-app route to delete an account, and specifically
   // does not accept "email support". The work happens in a security-definer
@@ -3358,12 +3351,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authEmail,
       authLoading,
       signUpCustomer,
-      signInCustomer,
-      signOutCustomer,
+      signIn,
+      signOut,
       saveCustomerProfile,
       signUpBusiness,
-      signInBusiness,
-      signOutBusiness,
       sendPasswordReset,
       passwordRecovery,
       updatePassword,
@@ -3440,11 +3431,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myEmployeeAccessRequest,
       assignRequestToEmployee,
       myEmployment,
-      signInEmployee,
       signUpEmployee,
       redeemEmployeeInvite,
       setEmployeeJobDone,
-      signOutEmployee,
       deleteMyAccount,
       employeeAccessRequests,
       refreshEmployeeAccessRequests,
@@ -3518,12 +3507,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authEmail,
       authLoading,
       signUpCustomer,
-      signInCustomer,
-      signOutCustomer,
+      signIn,
+      signOut,
       saveCustomerProfile,
       signUpBusiness,
-      signInBusiness,
-      signOutBusiness,
       sendPasswordReset,
       passwordRecovery,
       updatePassword,
@@ -3600,11 +3587,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myEmployeeAccessRequest,
       assignRequestToEmployee,
       myEmployment,
-      signInEmployee,
       signUpEmployee,
       redeemEmployeeInvite,
       setEmployeeJobDone,
-      signOutEmployee,
       deleteMyAccount,
       employeeAccessRequests,
       refreshEmployeeAccessRequests,

@@ -24,7 +24,7 @@ export function usePaymentSetupGate() {
     notify(
       'Set up payments first',
       'Customers pay for jobs through RockServ, so you need a payment account before you can take work. ' +
-        'It takes a few minutes — Settings › Payments.'
+        'It takes a few minutes — Account › Payments.'
     );
   }
 
