@@ -56,6 +56,7 @@ export type AdminTabParamList = {
 export type AdminBusinessesStackParamList = {
   BusinessesList: undefined;
   BusinessDetail: { businessId: string };
+  Notice: undefined;
   ListingEditor: ListingEditorParams | undefined;
 };
 
