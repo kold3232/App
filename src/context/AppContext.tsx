@@ -454,7 +454,6 @@ type BusinessListingRow = {
   booking_slot_minutes: number | null;
   cover_photo_url: string | null;
   display_priority: number | null;
-  founder: boolean;
 };
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -533,6 +532,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminBusinesses, setAdminBusinesses] = useState<AdminBusiness[]>([]);
   const [adminListings, setAdminListings] = useState<AdminListing[]>([]);
   const [rawBusinessListings, setRawBusinessListings] = useState<BusinessListingRow[]>([]);
+  const [founderListings, setFounderListings] = useState<Set<string>>(new Set());
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
   const [responseTimes, setResponseTimes] = useState<Map<string, { minutes: number; samples: number }>>(new Map());
@@ -624,7 +624,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           bookingSlotMinutes: l.booking_slot_minutes ?? 60,
           coverPhotoUrl: l.cover_photo_url ?? undefined,
           displayPriority: l.display_priority ?? 0,
-          founder: l.founder,
+          founder: founderListings.has(l.id),
           medianReplyMinutes: replies?.minutes,
           replySampleCount: replies?.samples,
         };
@@ -635,7 +635,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Admin-set priority wins; everything else falls back to rating, so an
     // untouched marketplace still surfaces well-reviewed businesses first.
     return all.sort((a, b) => b.displayPriority - a.displayPriority || b.rating - a.rating);
-  }, [rawBusinessListings, reviews, responseTimes]);
+  }, [rawBusinessListings, reviews, responseTimes, founderListings]);
 
   useEffect(() => {
     (async () => {
@@ -789,7 +789,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshBusinessListings = useCallback(async () => {
-    const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }, { data: founderIds }] = await Promise.all([
+    const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }] = await Promise.all([
       supabase
         .from('business_listings')
         .select('id, business_id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
@@ -799,7 +799,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // anything — the function decides that, not us. A customer cannot read
       // anyone's requests, so this has to come back through the function.
       supabase.rpc('listing_response_times'),
-      supabase.rpc('founder_listings'),
     ]);
     if (listingError || !listingRows || !bizRows) return;
     const bizById = new Map(bizRows.map((b) => [b.id, b]));
@@ -807,8 +806,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const biz = bizById.get(l.business_id);
       return !!biz && biz.is_approved && biz.business_status === 'active';
     });
-    const founders = new Set((founderIds ?? []) as string[]);
-    setRawBusinessListings(visible.map((l) => ({ ...l, founder: founders.has(l.id) })));
+    setRawBusinessListings(visible);
     setResponseTimes(
       new Map(
         ((replyRows ?? []) as { listing_id: string; median_reply_minutes: number; sample_count: number }[]).map(
@@ -816,6 +814,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       )
     );
+    // Only a badge, so the list does not wait for it.
+    const { data: founders } = await supabase.rpc('founder_listings');
+    if (founders) setFounderListings(new Set(founders as string[]));
   }, []);
 
   const refreshReviews = useCallback(async () => {
