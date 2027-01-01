@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>You’re on the list – RockServ</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<meta name="robots" content="noindex">
+<meta name="robots" content="noindex">
+<script>if(top!==self)top.location.replace(location.href)</script>
+</head>
+<body>
+<div class="page">
+<nav class="top">
+  <a class="logo" href="/" aria-label="RockServ home"><img src="/logo-wide.png" alt="RockServ" width="143" height="40"></a>
+  <div class="links">
+    <a href="/services">Services</a>
+    <a href="/join#ten">£10 back</a>
+    <a href="/tradesmen">For Businesses</a>
+    <a href="/faq">FAQ &amp; Contact</a>
+    <a class="btn sm" href="/join">Tell me when you launch</a>
+  </div>
+  <a class="btn sm navcta" href="/join">Notify me</a>
+  <button class="burger" aria-label="Menu" onclick="var m=document.getElementById('mm');m.classList.toggle('open');this.textContent=m.classList.contains('open')?'✕':'☰'">☰</button>
+  <div class="mmenu" id="mm">
+    <a href="/services">Services</a>
+    <a href="/join#ten">£10 back</a>
+    <a href="/tradesmen">For Businesses</a>
+    <a href="/faq">FAQ &amp; Contact</a>
+    <a class="btn" href="/join">Tell me when you launch</a>
+  </div>
+</nav>
+<header class="wrap thanks" style="padding:72px 48px">
+  <div class="tick">✓</div>
+  <h1 id="th" style="font-size:42px;line-height:1.12;margin:0">You’re on the list.</h1>
+  <p class="lead" id="tp">We’ll email you the day RockServ opens in Gibraltar.</p>
+  <a class="btn" href="https://www.instagram.com/rockservgi">Follow @rockservgi</a>
+  <p class="bizline" id="tn">Want £10 back on your first job? <a href="/join#ten">Apply here →</a></p>
+</header>
+<script>
+// Each form sends people to /thanks, /thanks?for=ten or /thanks?for=business.
+(function(){
+  var f=new URLSearchParams(location.search).get('for'),t={
+    ten:['We’ve got your application.','Next: post a story about us and send us a screenshot. We’ll check it and email you. Applying doesn’t guarantee a code.'],
+    business:['Thanks, we’ll call you.','Usually within one working day.']}[f];
+  if(!t)return;
+  document.getElementById('th').textContent=t[0];document.getElementById('tp').textContent=t[1];document.getElementById('tn').remove();
+})();
+</script>
+<footer>
+  <div class="wrap cols">
+    <div class="fl" style="max-width:300px">
+      <div class="brand">Rock<span>Serv</span></div>
+      <div>Trusted local trades in Gibraltar. Book and pay securely in the app.</div>
+      <div>© 2026 RockServ · Gibraltar</div>
+      <div><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></div>
+    </div>
+    <div class="fl"><h4>RockServ</h4>
+      <a href="/services">Services</a><a href="/join#ten">£10 back</a><a href="/tradesmen">For Businesses</a><a href="/faq">FAQ &amp; Contact</a><a href="/app/">Business login</a>
+    </div>
+    <div class="fl"><h4>Find a trade</h4>
+      <a href="/plumbers-gibraltar">Plumbers in Gibraltar</a>
+<a href="/emergency-plumber-gibraltar">Emergency plumbers in Gibraltar</a>
+<a href="/electricians-gibraltar">Electricians in Gibraltar</a>
+<a href="/emergency-electrician-gibraltar">Emergency electricians in Gibraltar</a>
+<a href="/builders-gibraltar">Builders in Gibraltar</a>
+<a href="/air-con-gibraltar">Air con in Gibraltar</a>
+<a href="/painters-decorators-gibraltar">Painters &amp; decorators in Gibraltar</a>
+<a href="/cleaners-gibraltar">Cleaners in Gibraltar</a>
+<a href="/car-detailing-gibraltar">Car detailing in Gibraltar</a>
+<a href="/removals-gibraltar">Removals in Gibraltar</a>
+    </div>
+    <div class="fl"><h4>Contact</h4>
+      <a href="mailto:info@rockserv.gi">info@rockserv.gi</a><a href="tel:+35056050185">+350 56050185</a><a href="https://www.instagram.com/rockservgi">Instagram @rockservgi</a>
+    </div>
+  </div>
+</footer>
+</div>
+</body>
+</html>
