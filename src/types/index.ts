@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react';
 import type { Ionicons } from '@expo/vector-icons';
+import type { OpeningHours } from '../utils/openingHours';
 
 export type CategoryStatus = 'live' | 'coming-soon';
 
@@ -55,6 +56,8 @@ export type Company = {
   services: ServiceLine[];
   color: string;
   availableNow?: boolean;
+  // Absent until the business has set them.
+  openingHours?: OpeningHours;
   coverPhotoUrl?: string;
   // Opt-in. Off means customers ask for a time and the business confirms it;
   // on means customers can take an open slot themselves.

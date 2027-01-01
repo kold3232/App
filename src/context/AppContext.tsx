@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useStripe } from '../lib/stripe';
 import { createURL } from 'expo-linking';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import { DEFAULT_CATEGORIES } from '../data/categories';
 import { DEMO_MODE, buildDemoCompanies } from '../data/demoBusinesses';
@@ -58,6 +58,7 @@ import {
   VerificationStatus,
 } from '../types';
 import { toDisplayName } from '../utils/name';
+import type { OpeningHours } from '../utils/openingHours';
 import { NOT_SIGNED_IN, saveError } from '../utils/saveError';
 import { LEGAL_LAST_UPDATED } from '../data/legalContent';
 import { DEFAULT_CERTIFICATE_CATEGORIES, listingCertificateCheck } from '../lib/vetting';
@@ -237,6 +238,10 @@ type AppContextValue = {
   // undefined until it has loaded, null when the business has not filled it in.
   businessLegal: BusinessLegal | null | undefined;
   saveBusinessLegal: (details: BusinessLegal) => Promise<{ error?: string }>;
+  // The signed-in business's own. Null when never set, undefined until known.
+  myOpeningHours: OpeningHours | null | undefined;
+  refreshMyOpeningHours: () => Promise<{ error?: string }>;
+  saveOpeningHours: (hours: OpeningHours) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
   addRequest: (input: NewServiceRequest) => Promise<{ id?: string; error?: string }>;
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
@@ -540,6 +545,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminListings, setAdminListings] = useState<AdminListing[]>([]);
   const [rawBusinessListings, setRawBusinessListings] = useState<BusinessListingRow[]>([]);
   const [founderListings, setFounderListings] = useState<Set<string>>(new Set());
+  const [openingHours, setOpeningHours] = useState<Map<string, OpeningHours>>(new Map());
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
   const [responseTimes, setResponseTimes] = useState<Map<string, { minutes: number; samples: number }>>(new Map());
@@ -632,6 +638,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           coverPhotoUrl: l.cover_photo_url ?? undefined,
           displayPriority: l.display_priority ?? 0,
           founder: founderListings.has(l.id),
+          openingHours: openingHours.get(l.business_id),
           medianReplyMinutes: replies?.minutes,
           replySampleCount: replies?.samples,
         };
@@ -642,7 +649,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Admin-set priority wins; everything else falls back to rating, so an
     // untouched marketplace still surfaces well-reviewed businesses first.
     return all.sort((a, b) => b.displayPriority - a.displayPriority || b.rating - a.rating);
-  }, [rawBusinessListings, reviews, responseTimes, founderListings]);
+  }, [rawBusinessListings, reviews, responseTimes, founderListings, openingHours]);
 
   useEffect(() => {
     (async () => {
@@ -827,9 +834,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       )
     );
-    // Only a badge, so the list does not wait for it.
-    const { data: founders } = await supabase.rpc('founder_listings');
+    // Extras on each business, so the list does not wait for them.
+    const [{ data: founders }, { data: hours }] = await Promise.all([
+      supabase.rpc('founder_listings'),
+      supabase.from('business_hours').select('business_id, hours'),
+    ]);
     if (founders) setFounderListings(new Set(founders as string[]));
+    if (hours) setOpeningHours(new Map(hours.map((h) => [h.business_id as string, h.hours as OpeningHours])));
   }, []);
 
   const refreshReviews = useCallback(async () => {
@@ -1883,6 +1894,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) return { error: saveError(error) };
       setBusinessLegal(details);
+      return {};
+    },
+    [businessId]
+  );
+
+  const [myOpeningHours, setMyOpeningHours] = useState<OpeningHours | null | undefined>(undefined);
+  const hoursFor = useRef<string | undefined>(undefined);
+  const refreshMyOpeningHours = useCallback(async (): Promise<{ error?: string }> => {
+    if (!businessId) return { error: NOT_SIGNED_IN };
+    const { data, error } = await supabase.from('business_hours').select('hours').eq('business_id', businessId).maybeSingle();
+    if (error) return { error: 'Check your connection and try again.' };
+    // Somebody else may have signed in while this was on its way.
+    if (hoursFor.current === businessId) setMyOpeningHours((data?.hours as OpeningHours | undefined) ?? null);
+    return {};
+  }, [businessId]);
+  useEffect(() => {
+    hoursFor.current = businessId;
+    setMyOpeningHours(undefined);
+    if (businessId) void refreshMyOpeningHours();
+  }, [businessId, refreshMyOpeningHours]);
+
+  const saveOpeningHours = useCallback(
+    async (hours: OpeningHours): Promise<{ error?: string }> => {
+      if (!businessId) return { error: NOT_SIGNED_IN };
+      const { error } = await supabase
+        .from('business_hours')
+        .upsert({ business_id: businessId, hours, updated_at: new Date().toISOString() });
+      if (error) return { error: saveError(error) };
+      setMyOpeningHours(hours);
+      setOpeningHours((all) => new Map(all).set(businessId, hours));
       return {};
     },
     [businessId]
@@ -3337,6 +3378,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAgreements,
       businessLegal,
       saveBusinessLegal,
+      myOpeningHours,
+      refreshMyOpeningHours,
+      saveOpeningHours,
       requests,
       addRequest,
       updateRequestStatus,
@@ -3496,6 +3540,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAgreements,
       businessLegal,
       saveBusinessLegal,
+      myOpeningHours,
+      refreshMyOpeningHours,
+      saveOpeningHours,
       requests,
       addRequest,
       updateRequestStatus,

@@ -45,6 +45,7 @@ export default function AccountScreen({ standalone }: { standalone?: boolean }) 
     isAdminAuthenticated,
     paymentAccount,
     businessLegal,
+    myOpeningHours,
     signOut,
   } = useApp();
   const navigation = useNavigation<any>();
@@ -127,6 +128,12 @@ export default function AccountScreen({ standalone }: { standalone?: boolean }) 
                   label="Business details"
                   onPress={() => setSheet('business')}
                   badge={businessLegal === null ? 'Add' : undefined}
+                />
+                <Row
+                  icon="time-outline"
+                  label="Opening hours"
+                  onPress={() => navigation.navigate('OpeningHours')}
+                  badge={myOpeningHours === null ? 'Set up' : undefined}
                 />
                 <Row icon="people-outline" label="Your team" onPress={() => navigation.navigate('Team')} />
                 <Row icon="shield-checkmark-outline" label="Verification" onPress={() => navigation.navigate('Verification')} />

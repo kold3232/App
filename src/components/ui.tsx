@@ -194,12 +194,15 @@ export function Select({
   onSelect,
   placeholder = 'Choose one',
   title,
+  compact,
 }: {
   value: string | null;
   options: readonly string[];
   onSelect: (option: string) => void;
   placeholder?: string;
   title?: string;
+  // Only as wide as what is chosen, for sitting inside a row.
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -212,10 +215,12 @@ export function Select({
     <>
       <Pressable
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.selectField, pressed && styles.buttonPressed]}
+        style={({ pressed }) => [styles.selectField, compact && styles.selectFieldCompact, pressed && styles.buttonPressed]}
+        accessibilityRole="button"
+        accessibilityLabel={compact && title ? `${title} ${value ?? ''}` : undefined}
       >
-        <Text style={[styles.selectValue, !value && styles.selectPlaceholder]}>{value ?? placeholder}</Text>
-        <Ionicons name="chevron-down" size={16} color={colors.textFaint} />
+        <Text style={[styles.selectValue, compact && styles.selectValueCompact, !value && styles.selectPlaceholder]}>{value ?? placeholder}</Text>
+        <Ionicons name="chevron-down" size={compact ? 12 : 16} color={colors.textFaint} />
       </Pressable>
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
@@ -326,6 +331,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
   },
   selectValue: { fontSize: 15, color: colors.text, flex: 1 },
+  selectFieldCompact: { gap: 4, marginTop: 0, paddingVertical: 8, paddingHorizontal: 9, borderRadius: radius.sm, backgroundColor: colors.surface },
+  selectValueCompact: { flex: undefined, fontSize: 14, fontWeight: '600' },
   selectPlaceholder: { color: colors.textFaint },
   selectBackdrop: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'flex-end' },
   selectSheet: {

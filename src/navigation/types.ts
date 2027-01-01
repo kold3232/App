@@ -42,6 +42,7 @@ export type CompanyStackParamList = {
   Team: undefined;
   Verification: undefined;
   Payments: undefined;
+  OpeningHours: undefined;
 };
 
 export type AdminTabParamList = {

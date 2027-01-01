@@ -8,6 +8,8 @@ import { colors, radius, shadow, spacing } from '../theme';
 import { Company, ServiceLine } from '../types';
 import { notify } from '../utils/alert';
 import { blockedMessageFor } from '../utils/contactFilter';
+import { useOpenState } from '../utils/openingHours';
+import { ClosedNote } from './ClosedNote';
 import { SignUpSheet } from './SignUpSheet';
 import { Select } from './ui';
 
@@ -28,6 +30,7 @@ export function ServiceChat({
   onSent: (requestId: string) => void;
 }) {
   const isDesktop = useIsDesktop();
+  const state = useOpenState(company.openingHours);
   const { addRequest, categories, customerProfile } = useApp();
   const [text, setText] = useState(`Hi, I'd like a quote for: ${service.name}. Are you available?`);
   const [area, setArea] = useState<string | null>(null);
@@ -98,6 +101,11 @@ export function ServiceChat({
             <Ionicons name="lock-closed-outline" size={14} color={colors.textMuted} />
             <Text style={styles.noticeText}>Your phone number and address stay private until you accept a quote.</Text>
           </View>
+          {state?.open === false && (
+            <ClosedNote title={state.next ? `Closed now, opens ${state.next}.` : 'Closed for now.'} style={{ margin: spacing.md, marginBottom: 0 }}>
+              {state.next ? "You can send this now, but don't expect a reply before then." : 'You can send this now, but a reply may take a while.'}
+            </ClosedNote>
+          )}
           <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.thread} keyboardShouldPersistTaps="handled">
               <Text style={styles.hint}>Your message is ready below. Change anything you like, then send it.</Text>

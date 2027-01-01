@@ -12,6 +12,7 @@ import { useApp } from '../../context/AppContext';
 import { BrowseStackParamList } from '../../navigation/types';
 import { GalleryImage, ServiceLine } from '../../types';
 import { colors, radius, shadow, spacing } from '../../theme';
+import { DAY_NAMES, describeDay, gibraltarNow, useOpenState } from '../../utils/openingHours';
 import { describeReplySpeed } from '../../utils/waiting';
 
 type Props = NativeStackScreenProps<BrowseStackParamList, 'CompanyDetail'>;
@@ -25,6 +26,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [chatService, setChatService] = useState<ServiceLine | null>(null);
   const [openService, setOpenService] = useState<number | null>(null);
+  const state = useOpenState(company?.openingHours);
   const isDesktop = useIsDesktop();
   const { width, height } = useWindowDimensions();
 
@@ -82,13 +84,15 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
       <View style={styles.metaRow}>
         <RatingBadge rating={company.rating} reviewCount={company.reviewCount} />
         {company.founder && <FounderBadge />}
-        <View style={styles.availabilityRow}>
-          <View style={[styles.availabilityDot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
-          <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Unavailable right now'}</Text>
-        </View>
+        {state && (
+          <View style={styles.availabilityRow}>
+            <View style={[styles.availabilityDot, { backgroundColor: state.open ? colors.success : colors.textFaint }]} />
+            <Text style={[styles.meta, state.open && { color: colors.success }]}>{state.label}</Text>
+          </View>
+        )}
         {company.yearsActive > 0 && <Text style={styles.meta}>{company.yearsActive} yrs in Gibraltar</Text>}
       </View>
-      {company.medianReplyMinutes != null && (
+      {company.medianReplyMinutes != null && state?.open !== false && (
         <View style={styles.replyRow}>
           <Ionicons name="flash-outline" size={14} color={colors.success} />
           <Text style={styles.replyText}>
@@ -233,6 +237,26 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         )}
       </Card>
 
+      {company.openingHours && (
+        <Card style={styles.section}>
+          <SectionLabel>Opening hours</SectionLabel>
+          <View style={styles.hours}>
+            {company.openingHours.map((day, i) => {
+              const today = i === gibraltarNow().day;
+              return (
+                <View key={DAY_NAMES[i]} style={styles.hoursRow}>
+                  <Text style={[styles.hoursText, today && styles.hoursToday]}>
+                    {DAY_NAMES[i]}
+                    {today ? ' (today)' : ''}
+                  </Text>
+                  <Text style={[styles.hoursText, !day && { color: colors.textMuted }, today && styles.hoursToday]}>{describeDay(day)}</Text>
+                </View>
+              );
+            })}
+          </View>
+        </Card>
+      )}
+
       {/* Empty Gallery and Reviews boxes are hidden rather than shown as
           "No photos yet" / "No reviews yet": they made new listings look empty. */}
       {gallery.length > 0 && (
@@ -263,13 +287,15 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
         </Card>
       )}
 
-      {/* Unavailable businesses can still be asked for a quote; the note just
-          sets expectations on reply time. */}
-      {!company.availableNow && (
+      {/* Closed businesses can still be asked for a quote; the note just sets
+          expectations on reply time. */}
+      {state?.open === false && (
         <View style={styles.unavailableNote}>
           <Ionicons name="time-outline" size={15} color={colors.textMuted} />
           <Text style={styles.unavailableNoteText}>
-            {company.name} isn't available right now. You can still request a quote, but replies may be slower.
+            {state.next
+              ? `${company.name} is closed now and opens ${state.next}. You can still request a quote, but don't expect a reply before then.`
+              : `${company.name} is closed for now. You can still request a quote, but a reply may take a while.`}
           </Text>
         </View>
       )}
@@ -486,6 +512,10 @@ const styles = StyleSheet.create({
   listItem: { fontSize: 14.5, color: colors.text, flex: 1, marginRight: spacing.sm },
   servicePrice: { fontSize: 14.5, fontWeight: '700', color: colors.primary },
   servicePriceFrom: { fontSize: 12, fontWeight: '400', color: colors.textMuted },
+  hours: { marginTop: spacing.sm, maxWidth: 420 },
+  hoursRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 4 },
+  hoursText: { fontSize: 14, color: colors.text },
+  hoursToday: { fontWeight: '800' },
   galleryRow: { gap: spacing.sm, marginTop: spacing.sm },
   galleryImage: { width: 130, height: 130, borderRadius: radius.md, backgroundColor: colors.surfaceAlt },
   reviewRow: { paddingVertical: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.sm },

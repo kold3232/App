@@ -2,6 +2,7 @@ import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, shadow, spacing } from '../theme';
 import { Company } from '../types';
+import { useOpenState } from '../utils/openingHours';
 import { describeReplySpeed } from '../utils/waiting';
 import { FounderBadge, NewBadge, RatingBadge } from './ui';
 
@@ -30,7 +31,7 @@ export function BusinessTile({ name, color, size }: { name: string; color: strin
 }
 
 // The big photo card used wherever customers browse a list of businesses:
-// their work photo up top, then name, trade, price and availability.
+// their work photo up top, then name, trade and whether they are open.
 export function BusinessCard({
   company,
   tradeName,
@@ -40,6 +41,7 @@ export function BusinessCard({
   tradeName?: string;
   onPress: () => void;
 }) {
+  const state = useOpenState(company.openingHours);
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]}>
       <View style={styles.photoWrap}>
@@ -74,13 +76,16 @@ export function BusinessCard({
           <Text style={styles.meta} numberOfLines={1}>
             {tradeName}
           </Text>
-          <View style={styles.availability}>
-            <View style={[styles.dot, { backgroundColor: company.availableNow ? colors.success : colors.textFaint }]} />
-            <Text style={styles.meta}>{company.availableNow ? 'Available now' : 'Busy right now'}</Text>
-          </View>
+          {state && (
+            <View style={styles.availability}>
+              <View style={[styles.dot, { backgroundColor: state.open ? colors.success : colors.textFaint }]} />
+              <Text style={[styles.meta, state.open && { color: colors.success, fontWeight: '700' }]}>{state.label}</Text>
+            </View>
+          )}
         </View>
-        {/* Only once there are enough replies behind it to be a habit. */}
-        {company.medianReplyMinutes != null && (
+        {/* Only once there are enough replies behind it to be a habit, and not
+            while closed, when it would promise an answer nobody is there to give. */}
+        {company.medianReplyMinutes != null && state?.open !== false && (
           <Text style={[styles.meta, { color: colors.success }]}>{describeReplySpeed(company.medianReplyMinutes)}</Text>
         )}
       </View>
