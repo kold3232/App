@@ -140,3 +140,49 @@ html{scroll-behavior:smooth}
 .webapp-card .wa-go{margin-left:auto;color:#1A56DB;font-weight:700;white-space:nowrap}
 @media(max-width:700px){.webapp-card .wa-go{display:none}}
 @media(max-width:600px){.herobtns .btn:first-child{flex:1 1 100%}}
+
+/* Finding your way */
+nav.top a[aria-current]{color:#1A56DB}
+.links a[aria-current]{box-shadow:0 3px 0 #1A56DB;padding-bottom:4px}
+.findt{background:#F4F6FA;padding-top:56px;padding-bottom:56px}
+.findt h2{font-size:32px;margin:0 0 24px}
+.tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.tgrid a{background:#fff;border:1.5px solid #D4DCEA;border-radius:14px;padding:20px;color:#0E1F42;display:flex;flex-direction:column;gap:4px}
+.tgrid a:hover{border-color:#1A56DB}
+.tgrid b{font-family:'Sora',sans-serif;font-size:17px}.tgrid span{font-size:14.5px;line-height:1.45;color:#3B4A68}
+.tall{display:inline-block;margin-top:22px;font-weight:700;font-size:16px}
+@media(max-width:900px){.tgrid{grid-template-columns:1fr 1fr;gap:10px}.tgrid a{padding:16px 14px}.tgrid b{font-size:16px}.tgrid span{font-size:13.5px}
+ .svc{grid-template-columns:1fr 1fr!important;gap:10px!important}.svc .card{padding:16px 14px;gap:6px}.svc .card h3{font-size:16px;overflow-wrap:anywhere}.svc .card p{font-size:13.5px;line-height:1.45}
+ .findt{padding-top:32px;padding-bottom:36px}}
+
+/* Before launch */
+.navcta{white-space:nowrap}
+@media(max-width:360px){nav.top .logo img{height:32px;width:auto}nav.top .btn.navcta{padding:10px 14px}}
+.bizline{margin:0;font-size:16px;color:#3B4A68}.bizline a{font-weight:700;display:inline-block;padding:10px 0}
+.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:flex;flex-direction:column;gap:12px}
+.steps li{counter-increment:s;position:relative;padding-left:40px;font-size:15.5px;line-height:1.5;min-height:28px}
+.steps li:before{content:counter(s);position:absolute;left:0;top:-2px;width:28px;height:28px;border-radius:50%;background:#1A56DB;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}
+.tencard{background:#0E1F42;color:#fff;border-radius:20px;padding:30px;display:flex;flex-direction:column;gap:18px}
+.tencard h2{font-size:24px!important;margin:0}.tencard .btn{text-align:center}.tencard .btn:hover{background:#fff;color:#0E1F42!important}
+.tencard small{font-size:13.5px;line-height:1.5;color:#B9C4DA}
+.thanks{display:flex;flex-direction:column;gap:18px;align-items:center;text-align:center}
+.tick{width:72px;height:72px;border-radius:50%;background:#E3F4EA;color:#0B6E3C;font-size:36px;font-weight:800;display:flex;align-items:center;justify-content:center}
+@media(max-width:900px){.herobtns .btn{flex:1 1 100%!important}.links{display:none}}
+
+/* Rock photo behind the homepage headline */
+.page{overflow-x:clip}
+.rock{position:relative;color:#fff;isolation:isolate}
+.rock:before{content:'';position:absolute;z-index:-1;top:0;bottom:0;left:50%;width:100vw;transform:translateX(-50%);background:linear-gradient(90deg,rgba(11,23,48,.84),rgba(11,23,48,.62) 55%,rgba(11,23,48,.4)),url(/hero-rock.jpg) center/cover #0E1F42}
+.rock .lead,.rock .bizline{color:#E3EAF7}.rock .bizline a{color:#fff;text-decoration:underline}
+.rock .pill{background:#fff}
+.rock .btn.ghost{color:#fff!important;border-color:rgba(255,255,255,.75)}.rock .btn.ghost:hover{background:#fff;color:#0E1F42!important}
+.rock .btn:not(.ghost):hover{background:#fff;color:#0E1F42!important}
+.rock .tencard{background:#fff;color:#0E1F42}.rock .tencard small{color:#3B4A68}.rock .tencard .btn:hover{background:#0E1F42;color:#fff!important}
+@media(max-width:900px){.rock:before{background:linear-gradient(rgba(11,23,48,.8),rgba(11,23,48,.62)),url(/hero-rock-phone.jpg) center top/cover #0E1F42}}
+.heroPhone{display:block;height:auto;width:232px;margin:0 auto;filter:drop-shadow(0 24px 30px rgba(3,9,24,.5))}
+@media(min-width:1151px){.grid2.withphone{grid-template-columns:1fr 232px 350px;gap:44px}.withphone h1{font-size:44px!important}.withphone .tencard{padding:26px}}
+@media(min-width:901px) and (max-width:1150px){.heroPhone{display:none}}
+@media(max-width:900px){.heroPhone{width:200px;margin-top:8px;order:3}}
+@media(min-width:1151px){.withphone .herobtns{gap:10px!important}.withphone .herobtns .btn{padding-left:15px;padding-right:15px;white-space:nowrap}}
+@media(max-width:900px){.heroPhone{filter:drop-shadow(0 10px 14px rgba(3,9,24,.45))}}
+.byemail{background:#F4F6FA;border-radius:16px;padding:28px 24px;display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center}.byemail p{margin:0!important}
