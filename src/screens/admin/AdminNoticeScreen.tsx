@@ -7,6 +7,9 @@ import { Button, Card, EmptyState, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { useIsDesktop } from '../../lib/layout';
 import {
+  CustomerCounts,
+  CustomerGroup,
+  fetchCustomerCounts,
   fetchNoticeAudience,
   fetchSentNotices,
   newNoticeId,
@@ -24,8 +27,19 @@ const SEARCH_FROM = 8;
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const businesses = (n: number) => plural(n, 'business', 'businesses');
+const customers = (n: number) => plural(n, 'customer', 'customers');
+/** "6 businesses and 240 customers", leaving out whichever there are none of. */
+const people = (b: number, c: number) => [b > 0 && businesses(b), c > 0 && customers(c)].filter(Boolean).join(' and ');
+const reachedText = (b: number, bAll: number, c: number, cAll: number) =>
+  [bAll > 0 && `${b} of ${businesses(bAll)}`, cAll > 0 && `${c} of ${customers(cAll)}`].filter(Boolean).join(' and ');
 
-/** Write a notification and push it to every business, or to some of them. */
+const GROUPS: { id: CustomerGroup; label: string }[] = [
+  { id: 'all', label: 'All customers' },
+  { id: 'asked', label: 'Have asked for a job' },
+  { id: 'new', label: 'Have not asked for one yet' },
+];
+
+/** Write a notification and push it to businesses, customers or both. */
 export default function AdminNoticeScreen() {
   const { categories } = useApp();
   const isDesktop = useIsDesktop();
@@ -33,6 +47,12 @@ export default function AdminNoticeScreen() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<NoticeBusiness[] | null>(null);
+  const [counts, setCounts] = useState<CustomerCounts | null>(null);
+  // Customers are off until asked for, so a note meant for businesses never
+  // reaches them by accident.
+  const [toBusinesses, setToBusinesses] = useState(true);
+  const [toCustomers, setToCustomers] = useState(false);
+  const [group, setGroup] = useState<CustomerGroup>('all');
   const [history, setHistory] = useState<SentNotice[] | null>(null);
   const [failed, setFailed] = useState(false);
   // Who has been left out, so a business approved while this is open is in.
@@ -45,9 +65,10 @@ export default function AdminNoticeScreen() {
   const busy = useRef(false);
 
   const load = useCallback(async () => {
-    const [people, sent] = await Promise.all([fetchNoticeAudience(), fetchSentNotices()]);
-    setFailed(!people || !sent);
-    if (people) setAudience(people);
+    const [found, buyers, sent] = await Promise.all([fetchNoticeAudience(), fetchCustomerCounts(), fetchSentNotices()]);
+    setFailed(!found || !buyers || !sent);
+    if (found) setAudience(found);
+    if (buyers) setCounts(buyers);
     if (sent) setHistory(sent);
   }, []);
   useFocusEffect(
@@ -60,6 +81,15 @@ export default function AdminNoticeScreen() {
   const chosen = all.filter((b) => !left.has(b.id));
   const withPhone = chosen.filter((b) => b.hasPhone);
   const noPhone = chosen.filter((b) => !b.hasPhone);
+
+  // What will really go. Somebody who is both a business and a customer is
+  // counted as a business, and the server sends to them once.
+  const phonesB = toBusinesses ? withPhone.length : 0;
+  const missedB = toBusinesses ? noPhone : [];
+  const alsoBusiness = toBusinesses ? chosen.filter((b) => b.customerGroup && (group === 'all' || b.customerGroup === group)) : [];
+  const customersIn = toCustomers && counts ? counts[group].people - alsoBusiness.length : 0;
+  const phonesC = toCustomers && counts ? counts[group].withPhone - alsoBusiness.filter((b) => b.hasPhone).length : 0;
+  const goesTo = people(phonesB, phonesC);
 
   const groups = useMemo(() => {
     const byCategory = new Map<string, string[]>();
@@ -94,7 +124,7 @@ export default function AdminNoticeScreen() {
     busy.current = true;
     setSending(true);
     setProblem('');
-    const result = await sendNotice(noticeId.current, title.trim(), body.trim(), chosen.map((b) => b.id));
+    const result = await sendNotice(noticeId.current, title.trim(), body.trim(), toBusinesses ? chosen.map((b) => b.id) : [], toCustomers ? group : null);
     busy.current = false;
     setSending(false);
     if (result.kind === 'error') {
@@ -107,14 +137,15 @@ export default function AdminNoticeScreen() {
     setReviewing(false);
     setTitle('');
     setBody('');
+    setToCustomers(false);
     void load();
     if (result.kind === 'already') notify('Already sent', 'This one had already gone out, so it was not sent again. It is in the list of sent notifications.');
     else if (result.unsure) notify('Partly sent', 'Some phones gave no answer, so they may not have got it. Do not send it again straight away.');
-    else notify('Sent', `It went to ${result.reached} of ${businesses(result.businesses)}.`);
+    else notify('Sent', `It went to ${reachedText(result.reached.businesses, result.businesses, result.reached.customers, result.customers)}.`);
   }
 
-  const ready = !!title.trim() && !!body.trim() && withPhone.length > 0;
-  const missing = !title.trim() || !body.trim() ? 'Write a title and a message first.' : withPhone.length === 0 ? 'Pick at least one business with phone alerts.' : '';
+  const ready = !!title.trim() && !!body.trim() && phonesB + phonesC > 0;
+  const missing = !title.trim() || !body.trim() ? 'Write a title and a message first.' : phonesB + phonesC === 0 ? 'Pick somebody with phone alerts.' : '';
 
   const write = (
     <>
@@ -145,7 +176,7 @@ export default function AdminNoticeScreen() {
         <View style={styles.rule}>
           <Ionicons name="information-circle-outline" size={17} color={colors.textMuted} />
           <Text style={styles.ruleText}>
-            Only for news about using RockServ, like opening dates, changes and things to do. Apple does not allow offers or adverts unless the business has agreed to get them.
+            Only for news about using RockServ, like changes and things to do. Apple does not allow offers or adverts unless people have agreed to get them.
           </Text>
         </View>
       </Card>
@@ -154,7 +185,62 @@ export default function AdminNoticeScreen() {
     </>
   );
 
-  const who = (
+  const kinds = (
+    <View style={styles.kinds}>
+      {[
+        { label: 'Businesses', on: toBusinesses, set: setToBusinesses },
+        { label: 'Customers', on: toCustomers, set: setToCustomers },
+      ].map((k) => (
+        <Pressable
+          key={k.label}
+          onPress={() => k.set(!k.on)}
+          accessibilityRole="checkbox"
+          aria-checked={k.on}
+          accessibilityLabel={k.label}
+          style={[styles.kind, k.on && styles.kindOn]}
+        >
+          <Ionicons name={k.on ? 'checkbox' : 'square-outline'} size={22} color={k.on ? colors.info : colors.textFaint} />
+          <Text style={styles.kindText}>{k.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+
+  const buyers = counts && (
+    <Card>
+      <Text style={styles.whoCount}>{customers(counts[group].people)}</Text>
+      <Text style={styles.hint}>
+        {counts[group].withPhone} with phone alerts, {counts[group].people - counts[group].withPhone} without.
+      </Text>
+      <View style={styles.rule}>
+        <Ionicons name="information-circle-outline" size={17} color={colors.textMuted} />
+        <Text style={styles.ruleText}>
+          Only changes to the app, the terms or how bookings work. No offers, discounts or nudges to book: customers have to agree to those first.
+        </Text>
+      </View>
+      <View style={{ height: spacing.sm }} />
+      {GROUPS.map((g) => (
+        <Pressable
+          key={g.id}
+          onPress={() => setGroup(g.id)}
+          accessibilityRole="radio"
+          aria-checked={group === g.id}
+          accessibilityLabel={g.label}
+          style={styles.row}
+        >
+          <Ionicons name={group === g.id ? 'radio-button-on' : 'radio-button-off'} size={22} color={group === g.id ? colors.info : colors.textFaint} />
+          <Text style={[styles.rowName, { flex: 1 }]}>{g.label}</Text>
+          <Text style={styles.hint}>{counts[g.id].people}</Text>
+        </Pressable>
+      ))}
+    </Card>
+  );
+
+  const list = all.length === 0 ? (
+    <Card>
+      <Text style={styles.hint}>No approved businesses yet.</Text>
+    </Card>
+  ) : (
     <Card>
       <View style={styles.whoHead}>
         <View style={{ flex: 1 }}>
@@ -233,6 +319,14 @@ export default function AdminNoticeScreen() {
     </Card>
   );
 
+  const who = (
+    <>
+      {kinds}
+      {toCustomers && buyers}
+      {toBusinesses && list}
+    </>
+  );
+
   const sent = history && history.length > 0 && (
     <>
       <SectionLabel>Sent before</SectionLabel>
@@ -243,10 +337,10 @@ export default function AdminNoticeScreen() {
             <Text style={styles.sentBody}>{n.body}</Text>
             <Text style={[styles.hint, n.outcome !== 'sent' && { color: colors.danger }]}>
               {n.outcome === 'sent'
-                ? `Reached ${n.reached} of ${businesses(n.businesses)}`
+                ? `Reached ${reachedText(n.reached, n.businesses, n.customersReached, n.customers)}`
                 : n.outcome === 'failed'
                   ? 'Did not reach any phones'
-                  : `Not finished. Reached ${n.reached} of ${businesses(n.businesses)} for certain`}
+                  : `Not finished. Reached ${reachedText(n.reached, n.businesses, n.customersReached, n.customers)} for certain`}
             </Text>
             <Text style={styles.hint}>
               {new Date(n.sentAt).toLocaleString('en-GB', { timeZone: 'Europe/Gibraltar', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
@@ -258,7 +352,7 @@ export default function AdminNoticeScreen() {
     </>
   );
 
-  if (failed && !audience) {
+  if (failed && (!audience || !counts)) {
     return (
       <View style={styles.page}>
         <EmptyState icon="cloud-offline-outline" title="Could not load this" subtitle="Check your connection and try again." />
@@ -268,11 +362,11 @@ export default function AdminNoticeScreen() {
       </View>
     );
   }
-  if (!audience) return <View style={styles.page} />;
-  if (all.length === 0) {
+  if (!audience || !counts) return <View style={styles.page} />;
+  if (all.length === 0 && counts.all.people === 0) {
     return (
       <View style={styles.page}>
-        <EmptyState icon="notifications-outline" title="Nobody to send to yet" subtitle="Approved businesses show up here." />
+        <EmptyState icon="notifications-outline" title="Nobody to send to yet" subtitle="Approved businesses and customers show up here." />
       </View>
     );
   }
@@ -308,21 +402,30 @@ export default function AdminNoticeScreen() {
         <View style={[styles.backdrop, isDesktop && { justifyContent: 'center', alignItems: 'center' }]}>
           <View style={[styles.sheet, isDesktop ? styles.sheetDesktop : { paddingBottom: insets.bottom + spacing.lg }]}>
             <ScrollView bounces={false}>
-              <Text style={styles.sheetTitle}>Send to {businesses(withPhone.length)}?</Text>
+              <Text style={styles.sheetTitle}>Send to {goesTo}?</Text>
               <Text style={styles.sheetText}>It goes to their phones straight away and cannot be taken back.</Text>
+              {phonesC > 0 && (
+                <View style={styles.public}>
+                  <Ionicons name="people" size={18} color={colors.info} />
+                  <Text style={styles.publicText}>{phonesB > 0 ? 'This goes to customers as well as businesses.' : 'This goes to customers.'}</Text>
+                </View>
+              )}
               <Banner title={title} body={body} />
               {late && <Text style={styles.warn}>It is late in Gibraltar. Their phones will buzz now.</Text>}
-              {noPhone.length > 0 && (
+              {missedB.length > 0 && (
                 <Text style={styles.sheetText}>
-                  {noPhone.length === 1 ? 'This one has no phone alerts and will not get it: ' : `These ${noPhone.length} have no phone alerts and will not get it: `}
-                  {noPhone.slice(0, 10).map((b) => b.name).join(', ')}
-                  {noPhone.length > 10 ? ` and ${noPhone.length - 10} more` : ''}.
+                  {missedB.length === 1 ? 'This business has no phone alerts and will not get it: ' : `These ${missedB.length} businesses have no phone alerts and will not get it: `}
+                  {missedB.slice(0, 10).map((b) => b.name).join(', ')}
+                  {missedB.length > 10 ? ` and ${missedB.length - 10} more` : ''}.
                 </Text>
+              )}
+              {customersIn > phonesC && (
+                <Text style={styles.sheetText}>{customers(customersIn - phonesC)} without phone alerts will not get it.</Text>
               )}
               {!!problem && <Text style={styles.warn}>{problem}</Text>}
             </ScrollView>
             <View style={{ height: spacing.md }} />
-            <Button title={`Send to ${businesses(withPhone.length)}`} variant="accent" loading={sending} onPress={send} />
+            <Button title="Send now" variant="accent" loading={sending} onPress={send} />
             <View style={{ height: spacing.sm }} />
             <Button title="Go back" variant="secondary" disabled={sending} onPress={() => setReviewing(false)} />
           </View>
@@ -370,6 +473,12 @@ const styles = StyleSheet.create({
   ruleText: { flex: 1, fontSize: 12.5, lineHeight: 18, color: colors.textMuted },
   hint: { fontSize: 12.5, lineHeight: 18, color: colors.textMuted },
   link: { fontSize: 14, fontWeight: '700', color: colors.info },
+  kinds: { flexDirection: 'row', gap: spacing.sm },
+  kind: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.border, borderRadius: radius.md, paddingVertical: 13, paddingHorizontal: 14 },
+  kindOn: { borderColor: colors.info, backgroundColor: colors.infoBg },
+  kindText: { fontSize: 15, fontWeight: '700', color: colors.text },
+  public: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.infoBg, borderRadius: radius.md, padding: 12, marginBottom: spacing.sm },
+  publicText: { flex: 1, fontSize: 14.5, fontWeight: '700', color: colors.info },
   whoHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   whoCount: { fontSize: 17, fontWeight: '800', color: colors.text },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

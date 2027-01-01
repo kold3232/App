@@ -1,11 +1,15 @@
 import { supabase } from './supabase';
 
-// Notifications an admin writes and pushes to businesses. The server checks
-// the sender and keeps the record; see supabase/functions/send-business-notice.
+// Notifications an admin writes and pushes to businesses and customers. The server checks
+// the sender and keeps the record; see supabase/functions/send-notice.
 export const NOTICE_TITLE_MAX = 60;
 export const NOTICE_BODY_MAX = 240;
 
-export type NoticeBusiness = { id: string; name: string; categoryIds: string[]; hasPhone: boolean };
+export type NoticeBusiness = { id: string; name: string; categoryIds: string[]; hasPhone: boolean; customerGroup: 'asked' | 'new' | null };
+
+// Everyone, the ones who have asked for a job, or the ones who have not.
+export type CustomerGroup = 'all' | 'asked' | 'new';
+export type CustomerCounts = Record<CustomerGroup, { people: number; withPhone: number }>;
 
 export type SentNotice = {
   id: string;
@@ -15,6 +19,8 @@ export type SentNotice = {
   sentAt: string;
   businesses: number;
   reached: number;
+  customers: number;
+  customersReached: number;
   // Null while it is going out, or if the server never heard back.
   outcome: 'sent' | 'failed' | null;
 };
@@ -23,13 +29,26 @@ export type SentNotice = {
 export async function fetchNoticeAudience(): Promise<NoticeBusiness[] | null> {
   const { data, error } = await supabase.rpc('notice_audience');
   if (error || !data) return null;
-  return (data as any[]).map((b) => ({ id: b.business_id, name: b.name, categoryIds: b.category_ids ?? [], hasPhone: b.has_phone }));
+  return (data as any[]).map((b) => ({ id: b.business_id, name: b.name, categoryIds: b.category_ids ?? [], hasPhone: b.has_phone, customerGroup: b.customer_grp }));
+}
+
+/** How many customers there are to send to. Never who they are. */
+export async function fetchCustomerCounts(): Promise<CustomerCounts | null> {
+  const { data, error } = await supabase.rpc('notice_customer_counts');
+  if (error || !data) return null;
+  const of = (group: string) => {
+    const row = (data as any[]).find((r) => r.grp === group);
+    return { people: Number(row?.people ?? 0), withPhone: Number(row?.with_phone ?? 0) };
+  };
+  const asked = of('asked');
+  const fresh = of('new');
+  return { asked, new: fresh, all: { people: asked.people + fresh.people, withPhone: asked.withPhone + fresh.withPhone } };
 }
 
 export async function fetchSentNotices(): Promise<SentNotice[] | null> {
   const { data, error } = await supabase
-    .from('business_notices')
-    .select('id, title, body, sent_by_email, created_at, business_ids, businesses_reached, outcome')
+    .from('notices')
+    .select('id, title, body, sent_by_email, created_at, business_ids, businesses_reached, customers, customers_reached, outcome')
     .order('created_at', { ascending: false })
     .limit(20);
   if (error || !data) return null;
@@ -41,21 +60,23 @@ export async function fetchSentNotices(): Promise<SentNotice[] | null> {
     sentAt: n.created_at,
     businesses: n.business_ids.length,
     reached: n.businesses_reached,
+    customers: n.customers,
+    customersReached: n.customers_reached,
     outcome: n.outcome,
   }));
 }
 
 export type SendResult =
-  | { kind: 'sent'; businesses: number; reached: number; unsure: boolean }
+  | { kind: 'sent'; businesses: number; customers: number; reached: { businesses: number; customers: number }; unsure: boolean }
   | { kind: 'already' }
   // newId: nothing went out, so trying again is a new notice.
   | { kind: 'error'; message: string; newId: boolean };
 
 /** `id` is what stops the same notice going twice, so keep it until this answers for certain. */
-export async function sendNotice(id: string, title: string, body: string, businessIds: string[]): Promise<SendResult> {
-  const { data, error } = await supabase.functions.invoke('send-business-notice', { body: { id, title, body, businessIds } });
+export async function sendNotice(id: string, title: string, body: string, businessIds: string[], customers: CustomerGroup | null): Promise<SendResult> {
+  const { data, error } = await supabase.functions.invoke('send-notice', { body: { id, title, body, businessIds, customers } });
   if (!error && data?.already) return { kind: 'already' };
-  if (!error && data?.ok) return { kind: 'sent', businesses: data.businesses, reached: data.reached, unsure: !!data.unsure };
+  if (!error && data?.ok) return { kind: 'sent', businesses: data.businesses, customers: data.customers, reached: data.reached, unsure: !!data.unsure };
   try {
     const answer = await (error as { context?: Response }).context?.json();
     if (answer?.error) return { kind: 'error', message: answer.error, newId: !!answer.failed };

@@ -61,10 +61,10 @@ const BATCH = 100;
  */
 export async function sendToMany(admin: any, messages: PushMessage[]): Promise<{ accepted: string[]; unsure: boolean }> {
   const accepted: string[] = [];
-  const dead: string[] = [];
   let unsure = false;
   for (let i = 0; i < messages.length; i += BATCH) {
     const batch = messages.slice(i, i + BATCH);
+    const dead: string[] = [];
     try {
       const response = await fetch(EXPO_PUSH_URL, {
         method: 'POST',
@@ -85,7 +85,7 @@ export async function sendToMany(admin: any, messages: PushMessage[]): Promise<{
       console.error('No answer from Expo', err);
       unsure = true;
     }
+    await forget(admin, dead);
   }
-  await forget(admin, dead);
   return { accepted, unsure };
 }
