@@ -3,7 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useApp } from '../context/AppContext';
-import { SIDEBAR_WIDTH } from '../lib/layout';
+import { SIDEBAR_WIDTH, useIsWide, useSidebarWidth } from '../lib/layout';
 import { colors, radius, spacing } from '../theme';
 
 /**
@@ -13,12 +13,14 @@ import { colors, radius, spacing } from '../theme';
  */
 export function DesktopSidebar({ state, descriptors, navigation }: BottomTabBarProps) {
   const { authEmail } = useApp();
+  const wide = useIsWide();
+  const sidebarWidth = useSidebarWidth();
 
   return (
-    <View style={styles.sidebar}>
+    <View style={[styles.sidebar, { width: sidebarWidth }]}>
       <View style={styles.brand}>
         <LinearGradient colors={['#F4F5F8', '#DDE1EA']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.logoCard}>
-          <Image source={require('../../assets/logo-transparent.png')} style={styles.logo} resizeMode="contain" />
+          <Image source={require('../../assets/logo-transparent.png')} style={[styles.logo, wide && { width: 166, height: 44 }]} resizeMode="contain" />
         </LinearGradient>
       </View>
 
@@ -43,12 +45,13 @@ export function DesktopSidebar({ state, descriptors, navigation }: BottomTabBarP
               // react-native-web adds `hovered` to the pressable state.
               style={(state) => [
                 styles.item,
+                wide && styles.itemWide,
                 focused && styles.itemActive,
                 !focused && (state as { hovered?: boolean }).hovered && styles.itemHover,
               ]}
             >
-              <View style={styles.iconSlot}>{icon}</View>
-              <Text style={[styles.label, focused && styles.labelActive]}>{label}</Text>
+              <View style={[styles.iconSlot, wide && { width: 48 }]}>{icon}</View>
+              <Text style={[styles.label, wide && { fontSize: 18 }, focused && styles.labelActive]}>{label}</Text>
               {options.tabBarBadge != null && (
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>{String(options.tabBarBadge)}</Text>
@@ -103,6 +106,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     gap: spacing.sm,
   },
+  itemWide: { paddingVertical: 13, gap: 12 },
   itemHover: { backgroundColor: 'rgba(255,255,255,0.06)' },
   itemActive: { backgroundColor: 'rgba(79,163,247,0.16)' },
   iconSlot: { width: 40, alignItems: 'center' },

@@ -9,7 +9,7 @@ import { colors } from '../theme';
 import BrowseNavigator from './BrowseNavigator';
 import { TabIcon } from './TabIcon';
 import { DesktopSidebar } from './DesktopSidebar';
-import { SIDEBAR_WIDTH, useDesktopGutter, useIsDesktop } from '../lib/layout';
+import { useDesktopGutter, useSidebarWidth, useIsDesktop } from '../lib/layout';
 import { useWindowDimensions } from 'react-native';
 import { CustomerTabParamList } from './types';
 
@@ -27,7 +27,7 @@ export default function CustomerNavigator() {
   // centred in a readable column. Phones are unchanged.
   const isDesktop = useIsDesktop();
   const { width } = useWindowDimensions();
-  const gutter = useDesktopGutter(width - SIDEBAR_WIDTH);
+  const gutter = useDesktopGutter(width - useSidebarWidth());
   const { unreadMessages } = useApp();
   return (
     <Tab.Navigator

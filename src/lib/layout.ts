@@ -11,6 +11,20 @@ export const DESKTOP_CONTENT_MAX = 1680;
 
 // Width of the left menu on a computer.
 export const SIDEBAR_WIDTH = 248;
+export const SIDEBAR_WIDTH_WIDE = 288;
+
+// From this width a window counts as a big monitor: same pages, but the
+// buttons and the menu are drawn larger so they don't look lost.
+export const WIDE_MIN_WIDTH = 1680;
+
+export function useIsWide() {
+  const { width } = useWindowDimensions();
+  return Platform.OS === 'web' && width >= WIDE_MIN_WIDTH;
+}
+
+export function useSidebarWidth() {
+  return useIsWide() ? SIDEBAR_WIDTH_WIDE : SIDEBAR_WIDTH;
+}
 
 export function useIsDesktop() {
   const { width } = useWindowDimensions();
