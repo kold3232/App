@@ -4,12 +4,12 @@ import React from 'react';
 import MyRequestsScreen from '../screens/customer/MyRequestsScreen';
 import MessagesScreen from '../screens/customer/MessagesScreen';
 import { useApp } from '../context/AppContext';
-import ProfileScreen from '../screens/customer/ProfileScreen';
+import AccountScreen from '../screens/AccountScreen';
 import { colors } from '../theme';
 import BrowseNavigator from './BrowseNavigator';
 import { TabIcon } from './TabIcon';
 import { DesktopSidebar } from './DesktopSidebar';
-import { SIDEBAR_WIDTH, useDesktopGutter, useIsDesktop } from '../lib/layout';
+import { useDesktopGutter, useSidebarWidth, useIsDesktop } from '../lib/layout';
 import { useWindowDimensions } from 'react-native';
 import { CustomerTabParamList } from './types';
 
@@ -27,7 +27,7 @@ export default function CustomerNavigator() {
   // centred in a readable column. Phones are unchanged.
   const isDesktop = useIsDesktop();
   const { width } = useWindowDimensions();
-  const gutter = useDesktopGutter(width - SIDEBAR_WIDTH);
+  const gutter = useDesktopGutter(width - useSidebarWidth());
   const { unreadMessages } = useApp();
   return (
     <Tab.Navigator
@@ -54,7 +54,7 @@ export default function CustomerNavigator() {
         component={MessagesScreen}
         options={{ title: 'Messages', tabBarBadge: unreadMessages > 0 ? unreadMessages : undefined }}
       />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profile' }} />
+      <Tab.Screen name="Profile" options={{ title: 'Account' }}>{() => <AccountScreen />}</Tab.Screen>
     </Tab.Navigator>
   );
 }

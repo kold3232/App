@@ -18,18 +18,26 @@ import { colors, radius, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
 import { useFormWidth } from '../../lib/layout';
 
+// Apple does not let the iPhone app point people to paying some other way.
+const SEAT_PRICE_NOTE =
+  Platform.OS === 'web' ? (
+    <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: spacing.sm, lineHeight: 19 }}>
+      Seats are charged per person.
+    </Text>
+  ) : null;
+
 export default function TeamScreen() {
   const formWidth = useFormWidth();
   const {
     employees,
     employeeSeats,
+    freeSeats,
     refreshEmployees,
     inviteEmployee,
     setEmployeeStatus,
     removeEmployee,
     requestEmployeeAccess,
     myEmployeeAccessRequest,
-    businessAccount,
   } = useApp();
 
   const [showInvite, setShowInvite] = useState(false);
@@ -88,7 +96,7 @@ export default function TeamScreen() {
     }
     setAskingAccess(false);
     setAccessNote('');
-    notify('Request sent', 'The RockServ team will review it and get back to you about seats and pricing.');
+    notify('Request sent', 'The RockServ team will review it and get back to you.');
   }
 
   function handleRemove(id: string, employeeName: string) {
@@ -105,6 +113,51 @@ export default function TeamScreen() {
 
   const pendingRequest = myEmployeeAccessRequest?.status === 'pending' ? myEmployeeAccessRequest : null;
 
+  // Asking for seats: the whole page when there are none, under the list after.
+  const requestSeats = pendingRequest ? (
+    <View style={styles.pendingPill}>
+      <Ionicons name="time-outline" size={14} color={colors.primary} />
+      <Text style={styles.pendingText}>
+        Requested {new Date(pendingRequest.createdAt).toLocaleDateString()} — waiting on RockServ
+      </Text>
+    </View>
+  ) : askingAccess ? (
+    <View style={{ marginTop: spacing.sm }}>
+      <SectionLabel>How many seats, and what do they do?</SectionLabel>
+      <TextInput
+        style={styles.input}
+        value={accessNote}
+        onChangeText={setAccessNote}
+        placeholder="e.g. 2 seats, for a fitter and a supervisor"
+        placeholderTextColor={colors.textFaint}
+        selectionColor={colors.primary}
+        multiline
+      />
+      <View style={styles.actions}>
+        <View style={{ flex: 1 }}>
+          <Button title="Send request" onPress={handleRequestAccess} loading={busy} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button title="Cancel" variant="outline" onPress={() => setAskingAccess(false)} />
+        </View>
+      </View>
+    </View>
+  ) : (
+    <View style={{ marginTop: spacing.md }}>
+      <Button
+        title={employeeSeats > 0 ? 'Ask for more seats' : 'Ask for team seats'}
+        variant={employeeSeats > 0 ? 'outline' : 'accent'}
+        onPress={() => setAskingAccess(true)}
+      />
+      {myEmployeeAccessRequest?.status === 'rejected' && (
+        <Text style={styles.rejectedNote}>
+          A previous request wasn't approved
+          {myEmployeeAccessRequest.adminNote ? `: ${myEmployeeAccessRequest.adminNote}` : '.'}
+        </Text>
+      )}
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
@@ -118,55 +171,13 @@ export default function TeamScreen() {
 
         {employeeSeats === 0 ? (
           <Card style={{ marginTop: spacing.md }}>
-            <SectionLabel>Multi-employee access</SectionLabel>
+            <SectionLabel>Team seats</SectionLabel>
             <Text style={styles.blurb}>
-              If you have staff rather than working alone, we can turn on employee accounts for{' '}
-              {businessAccount?.name || 'your business'}. Someone from RockServ reviews each request and sets the
-              number of seats with you.
+              Each seat is a login for one of your staff. Tell us how many you need and someone from RockServ will talk
+              it through with you before anything changes.
             </Text>
-            {pendingRequest ? (
-              <View style={styles.pendingPill}>
-                <Ionicons name="time-outline" size={14} color={colors.primary} />
-                <Text style={styles.pendingText}>
-                  Requested {new Date(pendingRequest.createdAt).toLocaleDateString()} — waiting on RockServ
-                </Text>
-              </View>
-            ) : askingAccess ? (
-              <View style={{ marginTop: spacing.sm }}>
-                <SectionLabel>How many staff, and what do they do?</SectionLabel>
-                <TextInput
-                  style={styles.input}
-                  value={accessNote}
-                  onChangeText={setAccessNote}
-                  placeholder="e.g. 4 fitters and a supervisor, mostly bathroom installs"
-                  placeholderTextColor={colors.textFaint}
-                  selectionColor={colors.primary}
-                  multiline
-                />
-                <View style={styles.actions}>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Send request" onPress={handleRequestAccess} loading={busy} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button title="Cancel" variant="outline" onPress={() => setAskingAccess(false)} />
-                  </View>
-                </View>
-              </View>
-            ) : (
-              <View style={{ marginTop: spacing.md }}>
-                <Button
-                  title="Request multi-employee access"
-                  variant="accent"
-                  onPress={() => setAskingAccess(true)}
-                />
-                {myEmployeeAccessRequest?.status === 'rejected' && (
-                  <Text style={styles.rejectedNote}>
-                    A previous request wasn't approved
-                    {myEmployeeAccessRequest.adminNote ? `: ${myEmployeeAccessRequest.adminNote}` : '.'}
-                  </Text>
-                )}
-              </View>
-            )}
+            {SEAT_PRICE_NOTE}
+            {requestSeats}
           </Card>
         ) : (
           <>
@@ -180,6 +191,15 @@ export default function TeamScreen() {
                 <Text style={styles.seatLabel}>Seats left</Text>
               </Card>
             </View>
+            {freeSeats > 0 && (
+              <View style={styles.founderRow}>
+                <Ionicons name="ribbon" size={15} color={colors.info} />
+                <Text style={styles.founderText}>
+                  {freeSeats} free seat{freeSeats === 1 ? '' : 's'} as a founding business
+                  {employeeSeats > freeSeats ? `, plus ${employeeSeats - freeSeats} extra` : ''}
+                </Text>
+              </View>
+            )}
 
             {showInvite ? (
               <Card>
@@ -287,7 +307,10 @@ export default function TeamScreen() {
                         <Button
                           title="Re-enable"
                           variant="outline"
-                          onPress={() => setEmployeeStatus(employee.id, 'active')}
+                          onPress={async () => {
+                            const { error } = await setEmployeeStatus(employee.id, 'active');
+                            if (error) notify('Could not re-enable', error);
+                          }}
                         />
                       </View>
                     )}
@@ -297,6 +320,15 @@ export default function TeamScreen() {
                   </View>
                 </Card>
               ))
+            )}
+
+            {seatsLeft === 0 && (
+              <Card>
+                <SectionLabel>Need more seats?</SectionLabel>
+                <Text style={styles.blurb}>Tell us how many and someone from RockServ will talk it through with you.</Text>
+                {SEAT_PRICE_NOTE}
+                {requestSeats}
+              </Card>
             )}
           </>
         )}
@@ -312,6 +344,8 @@ const styles = StyleSheet.create({
   blurb: { fontSize: 13, color: colors.text, marginTop: spacing.sm, lineHeight: 19 },
   seatRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
   seatCard: { flex: 1 },
+  founderRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: spacing.md },
+  founderText: { fontSize: 13, fontWeight: '600', color: colors.info, flex: 1 },
   seatValue: { fontSize: 24, fontWeight: '800', color: colors.primary },
   seatLabel: { fontSize: 12, color: colors.textMuted, marginTop: 4 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },

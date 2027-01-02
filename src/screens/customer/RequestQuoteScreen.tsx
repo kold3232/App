@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { Button, Card, Chip, SectionLabel, Select } from '../../components/ui';
+import { ClosedNote } from '../../components/ClosedNote';
 import { SignUpSheet } from '../../components/SignUpSheet';
 import { Calendar } from '../../components/Calendar';
 import { useApp } from '../../context/AppContext';
@@ -9,6 +10,7 @@ import { GIBRALTAR_AREAS } from '../../data/areas';
 import { BrowseStackParamList } from '../../navigation/types';
 import { colors, radius, spacing } from '../../theme';
 import { notify } from '../../utils/alert';
+import { useOpenState } from '../../utils/openingHours';
 import { blockedMessageFor } from '../../utils/contactFilter';
 import { useFormWidth } from '../../lib/layout';
 
@@ -28,6 +30,7 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
     ? requests.find((r) => r.id === route.params.prefillFromRequestId)
     : undefined;
 
+  const state = useOpenState(company?.openingHours);
   const [customerName, setCustomerName] = useState(customerProfile?.name ?? '');
   const [phone, setPhone] = useState(customerProfile?.phone ?? '');
   const [useSavedAddress, setUseSavedAddress] = useState(!!customerProfile?.address);
@@ -172,6 +175,12 @@ export default function RequestQuoteScreen({ route, navigation }: Props) {
           <Text style={styles.reusingNote}>
             Filled in from the job you sent {reusing.companyName}. Change anything that needs changing.
           </Text>
+        )}
+
+        {state?.open === false && (
+          <ClosedNote title={state.next ? `Closed now, opens ${state.next}.` : 'Closed for now.'} style={{ marginBottom: spacing.md }}>
+            {state.next ? "You can send this now, but don't expect a reply before then." : 'You can send this now, but a reply may take a while.'}
+          </ClosedNote>
         )}
 
         <View style={styles.privacyNote}>

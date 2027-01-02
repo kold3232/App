@@ -43,7 +43,7 @@ export default function LegalConsentScreen() {
 
       <View style={styles.actions}>
         <Button title="I agree, continue" onPress={acceptLegal} />
-        <Text style={styles.hint}>You can review these again anytime from your profile or settings.</Text>
+        <Text style={styles.hint}>You can review these again anytime from your Account page.</Text>
       </View>
 
       <LegalTextModal

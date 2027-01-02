@@ -116,7 +116,7 @@ export default function AdminQueueScreen() {
   async function handleSeatDecision(id: string, approve: boolean) {
     const seats = parseInt(seatsById[id] ?? '', 10);
     if (approve && (!seats || seats < 1)) {
-      notify('Enter a seat count', 'Say how many staff accounts this business gets before approving.');
+      notify('Enter a seat count', 'Say how many seats this business pays for before approving.');
       return;
     }
     const { error } = await reviewEmployeeAccessRequest(id, { approve, seats, note: adminNote.trim() });
@@ -125,7 +125,7 @@ export default function AdminQueueScreen() {
       return;
     }
     setAdminNote('');
-    notify(approve ? 'Approved' : 'Rejected', approve ? `${seats} employee seats granted.` : 'The business has been told.');
+    notify(approve ? 'Approved' : 'Rejected', approve ? `They now pay for ${seats} seat${seats === 1 ? '' : 's'}.` : 'The business has been told.');
   }
 
   function categoryNames(ids: string[]) {
@@ -319,7 +319,7 @@ export default function AdminQueueScreen() {
             <Text style={styles.subtitle}>
               {pending.length} application{pending.length === 1 ? '' : 's'} pending
               {pendingSeatRequests.length > 0
-                ? ` · ${pendingSeatRequests.length} employee access request${pendingSeatRequests.length === 1 ? '' : 's'}`
+                ? ` · ${pendingSeatRequests.length} seat request${pendingSeatRequests.length === 1 ? '' : 's'}`
                 : ''}
               {pendingListings.length > 0
                 ? ` · ${pendingListings.length} new listing${pendingListings.length === 1 ? '' : 's'}`
@@ -394,10 +394,10 @@ export default function AdminQueueScreen() {
 
             {pendingSeatRequests.length > 0 && (
               <View style={styles.seatSection}>
-                <SectionLabel>Employee access requests</SectionLabel>
+                <SectionLabel>Team seat requests</SectionLabel>
                 <Text style={styles.seatNote}>
-                  Seats are granted by hand. Decide the number with the business — and any extra charge — then set it
-                  here. There is no fixed limit or price.
+                  Agree the price with the business first, then type how many seats they pay for in total. A founder's 2
+                  free seats are added on top by themselves.
                 </Text>
                 {pendingSeatRequests.map((request) => (
                   <Card key={request.id} style={{ marginTop: spacing.sm }}>

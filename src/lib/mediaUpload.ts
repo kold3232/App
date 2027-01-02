@@ -76,3 +76,44 @@ export async function signedDocumentUrl(path: string): Promise<string | null> {
   if (error || !data) return null;
   return data.signedUrl;
 }
+
+const CHAT_PHOTOS = 'chat-photos';
+const CHAT_LINK_SECONDS = 60 * 60;
+
+/**
+ * Uploads a photo sent in a chat to the private chat-photos store.
+ *
+ * Returns what to keep on the message: where the photo is, not a link to it.
+ * chatPhotoUrl turns that into a link when somebody in the chat looks at it.
+ */
+export async function uploadChatPhoto(
+  requestId: string,
+  userId: string,
+  localUri: string
+): Promise<{ stored?: string; error?: string }> {
+  try {
+    const bytes = await readFileBytes(localUri);
+    const path = `${requestId}/${userId}/${Date.now()}.jpg`;
+    const { error } = await supabase.storage.from(CHAT_PHOTOS).upload(path, bytes, { contentType: 'image/jpeg' });
+    if (error) return { error: error.message };
+    return { stored: `${CHAT_PHOTOS}/${path}` };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Upload failed.' };
+  }
+}
+
+const chatLinks = new Map<string, { url: string; until: number }>();
+
+/** A link that shows a chat photo. Photos sent before the private store have a full link already. */
+export async function chatPhotoUrl(stored: string): Promise<string | null> {
+  if (!stored.startsWith(`${CHAT_PHOTOS}/`)) return stored;
+  const known = chatLinks.get(stored);
+  if (known && known.until > Date.now()) return known.url;
+  const { data, error } = await supabase.storage
+    .from(CHAT_PHOTOS)
+    .createSignedUrl(stored.slice(CHAT_PHOTOS.length + 1), CHAT_LINK_SECONDS);
+  if (error || !data) return null;
+  // Asked for again a little early, so a link never runs out while loading.
+  chatLinks.set(stored, { url: data.signedUrl, until: Date.now() + (CHAT_LINK_SECONDS - 300) * 1000 });
+  return data.signedUrl;
+}

@@ -3,7 +3,6 @@ import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,11 +19,14 @@ import { Agreement, ChatBlock, ChatMessageSender, ServiceRequest } from '../type
 import { useIsDesktop } from '../lib/layout';
 import { colors, radius, shadow, spacing } from '../theme';
 import { notify } from '../utils/alert';
+import { useOpenState } from '../utils/openingHours';
 import { blockedMessageFor } from '../utils/contactFilter';
 import { MIN_CARD_PAYMENT, formatMoney, maxDeposit, tooSmallToCharge } from '../utils/money';
 import { AcceptQuote } from './AcceptQuote';
 import { BusinessDetailsForm } from './BusinessDetailsForm';
 import { ChatSafety } from './ChatSafety';
+import { ChatPhoto } from './ChatPhoto';
+import { ClosedNote } from './ClosedNote';
 import { JobPaymentBar } from './JobPaymentBar';
 import { Button } from './ui';
 
@@ -57,7 +59,9 @@ export function ChatModal({
     chatThreads,
     markChatRead,
     fetchChatBlock,
+    businessListings,
   } = useApp();
+  const openState = useOpenState(businessListings.find((b) => b.id === request.companyId)?.openingHours);
   const [text, setText] = useState('');
   const [showQuoteForm, setShowQuoteForm] = useState(false);
   const [quoteAmount, setQuoteAmount] = useState('');
@@ -115,6 +119,13 @@ export function ChatModal({
   const myLast = [...thread].reverse().find((m) => m.sender === perspective);
   const seenId =
     myLast && otherLastReadAt && new Date(otherLastReadAt) >= new Date(myLast.createdAt) ? myLast.id : null;
+
+  // Only while the customer is the one waiting for an answer.
+  const waiting = request.status === 'pending' || request.status === 'accepted';
+  const closed =
+    perspective === 'customer' && !readOnly && !block && waiting && openState?.open === false && thread[thread.length - 1]?.sender === 'customer'
+      ? openState
+      : null;
 
   const latestQuote = useMemo(() => [...thread].reverse().find((m) => m.kind === 'quote'), [thread]);
 
@@ -380,7 +391,7 @@ export function ChatModal({
                   <View key={m.id} style={isMine ? styles.bubbleWrapMine : styles.bubbleWrapTheirs}>
                     {readOnly && <Text style={styles.senderLabel}>{senderLabel}</Text>}
                     <View style={[styles.imageBubble, isMine ? styles.bubbleMine : styles.bubbleTheirs]}>
-                      <Image source={{ uri: m.imageUri }} style={styles.chatImage} resizeMode="cover" />
+                      <ChatPhoto stored={m.imageUri} />
                     </View>
                   </View>
                 );
@@ -451,6 +462,15 @@ export function ChatModal({
                 <Text style={styles.quoteToggleText}>{request.quoteAccepted ? 'Quote for extra work' : 'Send a quote'}</Text>
               </Pressable>
             ))}
+
+          {closed && (
+            <ClosedNote
+              title={thread.some((m) => m.sender !== 'customer') ? `${request.companyName} is closed now.` : `Request sent. ${request.companyName} is closed now.`}
+              style={{ margin: spacing.md, marginTop: 0 }}
+            >
+              {closed.next ? `They open ${closed.next}, so don't expect a reply before then.` : 'A reply may take a while.'}
+            </ClosedNote>
+          )}
 
           <JobPaymentBar request={request} perspective={perspective} readOnly={readOnly} />
 
@@ -553,7 +573,6 @@ const styles = StyleSheet.create({
   bubbleTextMine: { color: colors.textInverse },
   seen: { fontSize: 11, color: colors.textMuted, marginTop: 2, marginRight: 4, alignSelf: 'flex-end' },
   imageBubble: { maxWidth: '70%', borderRadius: radius.md, padding: 4, marginBottom: 4 },
-  chatImage: { width: 200, height: 200, borderRadius: radius.sm, backgroundColor: colors.surfaceAlt },
   quoteCard: { maxWidth: '80%', borderRadius: radius.md, padding: spacing.md, marginBottom: 4, borderWidth: 1, borderColor: colors.border },
   quoteLabel: { fontSize: 10.5, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 0.4 },
   // Own-side bubbles are navy, so the default near-black text made the amount

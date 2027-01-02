@@ -5,11 +5,11 @@ import DashboardScreen from '../screens/company/DashboardScreen';
 import EarningsScreen from '../screens/company/EarningsScreen';
 import CalendarScreen from '../screens/company/CalendarScreen';
 import MyListingScreen from '../screens/company/MyListingScreen';
-import SettingsScreen from '../screens/company/SettingsScreen';
+import AccountScreen from '../screens/AccountScreen';
 import { colors } from '../theme';
 import { TabIcon } from './TabIcon';
 import { DesktopSidebar } from './DesktopSidebar';
-import { SIDEBAR_WIDTH, useDesktopGutter, useIsDesktop } from '../lib/layout';
+import { useDesktopGutter, useSidebarWidth, useIsDesktop } from '../lib/layout';
 import { useWindowDimensions } from 'react-native';
 import { CompanyTabParamList } from './types';
 import { useApp } from '../context/AppContext';
@@ -21,7 +21,7 @@ const ICONS: Record<keyof CompanyTabParamList, { active: keyof typeof Ionicons.g
   Calendar: { active: 'calendar', inactive: 'calendar-outline' },
   Earnings: { active: 'cash', inactive: 'cash-outline' },
   MyListing: { active: 'pricetag', inactive: 'pricetag-outline' },
-  Settings: { active: 'settings', inactive: 'settings-outline' },
+  Settings: { active: 'person', inactive: 'person-outline' },
 };
 
 export default function CompanyNavigator() {
@@ -29,7 +29,7 @@ export default function CompanyNavigator() {
   // centred in a readable column. Phones are unchanged.
   const isDesktop = useIsDesktop();
   const { width } = useWindowDimensions();
-  const gutter = useDesktopGutter(width - SIDEBAR_WIDTH);
+  const gutter = useDesktopGutter(width - useSidebarWidth());
   const { unreadMessages } = useApp();
   return (
     <Tab.Navigator
@@ -57,7 +57,7 @@ export default function CompanyNavigator() {
       <Tab.Screen name="Calendar" component={CalendarScreen} options={{ title: 'Calendar' }} />
       <Tab.Screen name="Earnings" component={EarningsScreen} options={{ title: 'Earnings' }} />
       <Tab.Screen name="MyListing" component={MyListingScreen} options={{ title: 'My Listing' }} />
-      <Tab.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
+      <Tab.Screen name="Settings" options={{ title: 'Account' }}>{() => <AccountScreen />}</Tab.Screen>
     </Tab.Navigator>
   );
 }

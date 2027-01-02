@@ -207,7 +207,7 @@ export function JobPaymentBar({
           icon="alert-circle-outline"
           tone="warn"
           label="Set up payments to get paid"
-          detail="Customers pay by card in RockServ, so this one can't pay you until you finish Settings › Payments."
+          detail="Customers pay by card in RockServ, so this one can't pay you until you finish Account › Payments."
         />
       </View>
     );

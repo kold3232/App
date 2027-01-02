@@ -29,6 +29,7 @@ export type CompanyTabParamList = {
 
 export type EmployeeStackParamList = {
   EmployeeJobs: undefined;
+  Account: undefined;
 };
 
 // businessId is set only when an admin opens the editor on someone else's
@@ -41,6 +42,7 @@ export type CompanyStackParamList = {
   Team: undefined;
   Verification: undefined;
   Payments: undefined;
+  OpeningHours: undefined;
 };
 
 export type AdminTabParamList = {

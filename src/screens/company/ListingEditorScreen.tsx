@@ -426,18 +426,6 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
           </View>
         )}
 
-        <SectionLabel>Availability indicator</SectionLabel>
-        <Card style={styles.availabilityCard}>
-          <View style={styles.availabilityRow}>
-            <Text style={styles.availabilityLabel}>Show "Available now" to customers</Text>
-            <Switch
-              value={!!profile.availableNow}
-              onValueChange={(v) => setProfile((p) => ({ ...p, availableNow: v }))}
-              trackColor={{ false: colors.border, true: colors.primary }}
-            />
-          </View>
-        </Card>
-
         {instantBookingOn && (
           <>
             <SectionLabel>Instant booking</SectionLabel>

@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { BusinessTile } from '../../components/BusinessCard';
 import { RowScroller } from '../../components/RowScroller';
-import { useGridColumns, useIsDesktop } from '../../lib/layout';
+import { useGridColumns, useIsDesktop, useIsWide } from '../../lib/layout';
 import { NewBadge } from '../../components/ui';
 import { CATEGORY_GROUPS } from '../../data/categoryGroups';
 import { useApp } from '../../context/AppContext';
@@ -38,6 +38,8 @@ export default function CategoryListScreen({ navigation }: Props) {
   const matchingTrades = q ? categories.filter((c) => c.status === 'live' && c.name.toLowerCase().includes(q)) : [];
 
   const isDesktop = useIsDesktop();
+  const wide = useIsWide();
+  const { width } = useWindowDimensions();
   // A computer shows the cards in a grid, so it has room for two more.
   // Two full rows on a computer: 4 across on a laptop, 5 on a wide screen.
   const perRow = useGridColumns() === 3 ? 5 : 4;
@@ -124,7 +126,7 @@ export default function CategoryListScreen({ navigation }: Props) {
           </RowScroller>
           )}
 
-          {isDesktop && <Text style={[styles.sectionTitle, styles.desktopSectionTitle]}>Browse by type</Text>}
+          {isDesktop && <Text style={[styles.sectionTitle, styles.desktopSectionTitle, wide && styles.sectionTitleWide]}>Browse by type</Text>}
           <View style={[styles.grid, isDesktop && styles.gridDesktop]}>
             {CATEGORY_GROUPS.map((group) => {
               const groupCategories = categories.filter((c) => c.groupId === group.id);
@@ -132,19 +134,19 @@ export default function CategoryListScreen({ navigation }: Props) {
               return (
                 <Pressable
                   key={group.id}
-                  style={({ pressed }) => [styles.tile, isDesktop && styles.tileDesktop, pressed && { opacity: 0.85 }]}
+                  style={({ pressed }) => [styles.tile, isDesktop && styles.tileDesktop, wide && styles.tileWide, isDesktop && width < 1340 && styles.tileHalf, pressed && { opacity: 0.85 }]}
                   onPress={() => navigation.navigate('CategoryGroup', { groupId: group.id })}
                 >
-                  <View style={[styles.tileIcon, isDesktop && { marginBottom: 0 }]}>
-                    <Ionicons name={group.icon} size={22} color={comingSoon ? colors.textFaint : colors.info} />
+                  <View style={[styles.tileIcon, isDesktop && styles.tileIconDesktop, wide && styles.tileIconWide]}>
+                    <Ionicons name={group.icon} size={wide ? 36 : isDesktop ? 26 : 22} color={comingSoon ? colors.textFaint : colors.info} />
                   </View>
                   <View style={isDesktop ? { flex: 1, gap: 2 } : { gap: 4 }}>
-                    <Text style={[styles.tileName, comingSoon && { color: colors.textMuted }]}>{group.name}</Text>
-                    <Text style={styles.tileDescription} numberOfLines={1}>
+                    <Text style={[styles.tileName, isDesktop && { fontSize: 17 }, wide && { fontSize: 22 }, comingSoon && { color: colors.textMuted }]}>{group.name}</Text>
+                    <Text style={[styles.tileDescription, isDesktop && { fontSize: 13 }, wide && { fontSize: 15 }]} numberOfLines={isDesktop ? 2 : 1}>
                       {comingSoon ? 'Coming soon' : group.description}
                     </Text>
                   </View>
-                  {isDesktop && !comingSoon && <Ionicons name="chevron-forward" size={18} color={colors.textFaint} />}
+                  {isDesktop && !comingSoon && <Ionicons name="chevron-forward" size={wide ? 24 : 18} color={colors.textFaint} />}
                 </Pressable>
               );
             })}
@@ -152,22 +154,22 @@ export default function CategoryListScreen({ navigation }: Props) {
 
           {featured.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>On RockServ</Text>
+              <Text style={[styles.sectionTitle, wide && styles.sectionTitleWide]}>On RockServ</Text>
               <RowScroller contentContainerStyle={{ gap: spacing.md, paddingRight: isDesktop ? 0 : spacing.lg }}>
                 {featured.map((b) => (
                   <Pressable key={b.id} style={[styles.featureCard, isDesktop && { width: `calc((100% - ${(featuredPerRow - 1) * spacing.md}px) / ${featuredPerRow})` as any }]} onPress={() => navigation.navigate('CompanyDetail', { companyId: b.id })}>
                     {b.coverPhotoUrl ? (
-                      <Image source={{ uri: b.coverPhotoUrl }} style={styles.featureImage} resizeMode="cover" />
+                      <Image source={{ uri: b.coverPhotoUrl }} style={[styles.featureImage, wide && styles.featureImageWide]} resizeMode="cover" />
                     ) : (
-                      <View style={[styles.featureImage, { backgroundColor: b.color, alignItems: 'center', justifyContent: 'center' }]}>
+                      <View style={[styles.featureImage, wide && styles.featureImageWide, { backgroundColor: b.color, alignItems: 'center', justifyContent: 'center' }]}>
                         <Text style={styles.featureInitial}>{b.name.charAt(0)}</Text>
                       </View>
                     )}
                     <View style={{ padding: 10, gap: 5 }}>
-                      <Text style={styles.featureName} numberOfLines={1}>{b.name}</Text>
+                      <Text style={[styles.featureName, wide && { fontSize: 17 }]} numberOfLines={1}>{b.name}</Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         {b.reviewCount === 0 && <NewBadge />}
-                        <Text style={styles.featureMeta} numberOfLines={1}>
+                        <Text style={[styles.featureMeta, wide && { fontSize: 14 }]} numberOfLines={1}>
                           {categories.find((c) => c.id === b.categoryIds[0])?.name ?? ''}
                         </Text>
                       </View>
@@ -286,15 +288,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    padding: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 22,
   },
+  tileWide: { gap: 16, paddingHorizontal: 22, paddingVertical: 26 },
+  // A small window: two by two, so the names are never squeezed.
+  tileHalf: { width: `calc((100% - ${spacing.md}px) / 2)` as any },
+  tileIconDesktop: { width: 48, height: 48, borderRadius: 14, marginBottom: 0 },
+  tileIconWide: { width: 72, height: 72, borderRadius: 20 },
   tileName: { fontSize: 15, fontWeight: '700', color: colors.primary },
   tileDescription: { fontSize: 12, color: colors.textMuted },
   section: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, gap: spacing.sm },
+  sectionTitleWide: { fontSize: 22 },
   sectionTitle: { fontSize: 17, fontWeight: '800', color: colors.primary },
   featureCard: { width: 170, backgroundColor: colors.surface, borderRadius: radius.lg, overflow: 'hidden', ...shadow.card },
   featureImage: { width: '100%', height: 100 },
   // Four to a row on a computer instead of a sideways strip.
+  featureImageWide: { height: 104 },
   featureInitial: { color: '#FFFFFF', fontSize: 30, fontWeight: '800' },
   featureName: { fontSize: 14, fontWeight: '700', color: colors.primary },
   featureMeta: { fontSize: 12, color: colors.textMuted, flexShrink: 1 },

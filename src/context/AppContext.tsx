@@ -1,13 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useStripe } from '../lib/stripe';
 import { createURL } from 'expo-linking';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import { DEFAULT_CATEGORIES } from '../data/categories';
 import { DEMO_MODE, buildDemoCompanies } from '../data/demoBusinesses';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { WEB_BASE_PATH } from '../lib/webBase';
-import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia } from '../lib/mediaUpload';
+import { signedDocumentUrl, uploadBusinessDocument, uploadBusinessMedia, uploadChatPhoto } from '../lib/mediaUpload';
 import { googleMapsUrl } from '../utils/maps';
 import { registerForPushNotifications, sendPushForEvent, unregisterPushToken } from '../lib/push';
 import { notify as notifyAlert } from '../utils/alert';
@@ -29,6 +29,7 @@ import {
   CategoryGroupId,
   Employee,
   EmployeeAccessRequest,
+  TeamSeats,
   EmployeeStatus,
   ChatBlock,
   ChatMessage,
@@ -57,6 +58,7 @@ import {
   VerificationStatus,
 } from '../types';
 import { toDisplayName } from '../utils/name';
+import type { OpeningHours } from '../utils/openingHours';
 import { NOT_SIGNED_IN, saveError } from '../utils/saveError';
 import { LEGAL_LAST_UPDATED } from '../data/legalContent';
 import { DEFAULT_CERTIFICATE_CATEGORIES, listingCertificateCheck } from '../lib/vetting';
@@ -236,6 +238,10 @@ type AppContextValue = {
   // undefined until it has loaded, null when the business has not filled it in.
   businessLegal: BusinessLegal | null | undefined;
   saveBusinessLegal: (details: BusinessLegal) => Promise<{ error?: string }>;
+  // The signed-in business's own. Null when never set, undefined until known.
+  myOpeningHours: OpeningHours | null | undefined;
+  refreshMyOpeningHours: () => Promise<{ error?: string }>;
+  saveOpeningHours: (hours: OpeningHours) => Promise<{ error?: string }>;
   requests: ServiceRequest[];
   addRequest: (input: NewServiceRequest) => Promise<{ id?: string; error?: string }>;
   updateRequestStatus: (id: string, status: ServiceRequest['status']) => Promise<{ error?: string }>;
@@ -282,16 +288,17 @@ type AppContextValue = {
     password: string,
     profile: Omit<CustomerProfile, 'id' | 'email'>
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
-  signInCustomer: (email: string, password: string) => Promise<{ error?: string }>;
-  signOutCustomer: () => Promise<void>;
+  // One login for every side. It opens the side asked for, or the one this
+  // account does have when it does not have that; `stay` keeps them where they
+  // are, for somebody logging in halfway through sending a request.
+  signIn: (email: string, password: string, side: UserMode, stay?: boolean) => Promise<{ error?: string }>;
+  signOut: () => Promise<void>;
   saveCustomerProfile: (profile: CustomerProfile) => Promise<{ error?: string }>;
   signUpBusiness: (
     email: string,
     password: string,
     account: Omit<BusinessAccount, 'id' | 'email'>
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
-  signInBusiness: (email: string, password: string) => Promise<{ error?: string }>;
-  signOutBusiness: () => Promise<void>;
   // Password reset. passwordRecovery is true only while the app has been
   // opened by a recovery link and a new password has not been set yet.
   sendPasswordReset: (email: string) => Promise<{ error?: string }>;
@@ -386,7 +393,12 @@ type AppContextValue = {
   ) => Promise<{ error?: string }>;
   // Manager side of the multi-account system.
   employees: Employee[];
+  // Seats this business has, free and paid together, and how many are free.
   employeeSeats: number;
+  freeSeats: number;
+  // Admin: a business's seats, and how many it pays for.
+  fetchTeamSeats: (businessId: string) => Promise<TeamSeats | null>;
+  setPaidSeats: (businessId: string, paid: number) => Promise<{ error?: string }>;
   refreshEmployees: () => Promise<void>;
   inviteEmployee: (input: { name: string; email: string; phone: string }) => Promise<{ error?: string; code?: string }>;
   setEmployeeStatus: (id: string, status: EmployeeStatus) => Promise<{ error?: string }>;
@@ -400,11 +412,9 @@ type AppContextValue = {
   ) => Promise<{ error?: string }>;
   // Employee side.
   myEmployment: Employee | null;
-  signInEmployee: (email: string, password: string) => Promise<{ error?: string }>;
   signUpEmployee: (email: string, password: string) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
   redeemEmployeeInvite: (code: string) => Promise<{ error?: string }>;
   setEmployeeJobDone: (requestId: string, done: boolean) => Promise<{ error?: string }>;
-  signOutEmployee: () => Promise<void>;
   deleteMyAccount: () => Promise<{ error?: string }>;
   // Admin side.
   employeeAccessRequests: EmployeeAccessRequest[];
@@ -435,7 +445,6 @@ type BusinessListingRow = {
   id: string;
   business_id: string;
   name: string;
-  phone: string | null;
   category_ids: string[] | null;
   tagline: string | null;
   description: string | null;
@@ -482,7 +491,16 @@ async function edgeFunctionError(error: unknown, fallback: string): Promise<stri
 // Listing columns every listing read needs; status columns are added by the
 // reads that use them.
 const LISTING_COLUMNS =
-  'id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+  'id, name, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url';
+
+// A listing's phone number is not something customers are given, so it does
+// not come with the listing. Null means it could not be loaded: saving a
+// listing with a blank in its place would wipe the number.
+async function fetchListingPhones(): Promise<Map<string, string> | null> {
+  const { data, error } = await supabase.rpc('listing_phones');
+  if (error || !data) return null;
+  return new Map((data as { listing_id: string; phone: string | null }[]).map((r) => [r.listing_id, r.phone ?? '']));
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
@@ -503,6 +521,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [businessAccount, setBusinessAccount] = useState<BusinessAccount | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [employeeSeats, setEmployeeSeats] = useState(0);
+  const [freeSeats, setFreeSeats] = useState(0);
   const [myEmployment, setMyEmployment] = useState<Employee | null>(null);
   const [myEmployeeAccessRequest, setMyEmployeeAccessRequest] = useState<EmployeeAccessRequest | null>(null);
   const [employeeAccessRequests, setEmployeeAccessRequests] = useState<EmployeeAccessRequest[]>([]);
@@ -525,6 +544,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [adminBusinesses, setAdminBusinesses] = useState<AdminBusiness[]>([]);
   const [adminListings, setAdminListings] = useState<AdminListing[]>([]);
   const [rawBusinessListings, setRawBusinessListings] = useState<BusinessListingRow[]>([]);
+  const [founderListings, setFounderListings] = useState<Set<string>>(new Set());
+  const [openingHours, setOpeningHours] = useState<Map<string, OpeningHours>>(new Map());
   // Median minutes to a first reply, per listing. Only listings with enough
   // finished jobs appear here at all — see listing_response_times.
   const [responseTimes, setResponseTimes] = useState<Map<string, { minutes: number; samples: number }>>(new Map());
@@ -604,7 +625,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           description: l.description ?? '',
           rating,
           reviewCount,
-          phone: l.phone ?? '',
+          phone: '',
           yearsActive: 0,
           services: l.services ?? [],
           color: colorFromId(l.business_id),
@@ -616,6 +637,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           bookingSlotMinutes: l.booking_slot_minutes ?? 60,
           coverPhotoUrl: l.cover_photo_url ?? undefined,
           displayPriority: l.display_priority ?? 0,
+          founder: founderListings.has(l.id),
+          openingHours: openingHours.get(l.business_id),
           medianReplyMinutes: replies?.minutes,
           replySampleCount: replies?.samples,
         };
@@ -626,7 +649,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     // Admin-set priority wins; everything else falls back to rating, so an
     // untouched marketplace still surfaces well-reviewed businesses first.
     return all.sort((a, b) => b.displayPriority - a.displayPriority || b.rating - a.rating);
-  }, [rawBusinessListings, reviews, responseTimes]);
+  }, [rawBusinessListings, reviews, responseTimes, founderListings, openingHours]);
 
   useEffect(() => {
     (async () => {
@@ -673,6 +696,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .eq('id', userId)
       .maybeSingle();
     setCustomerProfile(!error && data ? data : null);
+    return !error && !!data;
   }, []);
 
   const fetchIsAdmin = useCallback(async (userId: string) => {
@@ -695,6 +719,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBusinessAccount(null);
       setEmployeeSeats(0);
     }
+    return !error && !!data;
   }, []);
 
   // An employee only ever has a row where user_id is their own auth id — the
@@ -708,6 +733,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .eq('status', 'active')
       .maybeSingle();
     setMyEmployment(!error && data ? mapEmployeeRow(data) : null);
+    return !error && !!data;
   }, []);
 
   const refreshMyListings = useCallback(async () => {
@@ -718,12 +744,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMyListingIds(new Set());
       return;
     }
-    const { data, error } = await supabase
-      .from('business_listings')
-      .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason, closed_at`)
-      .eq('business_id', userId)
-      .order('created_at', { ascending: true });
-    if (!error && data) {
+    const [{ data, error }, phones] = await Promise.all([
+      supabase
+        .from('business_listings')
+        .select(`${LISTING_COLUMNS}, listing_status, listing_rejection_reason, closed_at`)
+        .eq('business_id', userId)
+        .order('created_at', { ascending: true }),
+      fetchListingPhones(),
+    ]);
+    if (!error && data && phones) {
       setMyListingIds(new Set(data.map((l) => l.id as string)));
       setMyListings(
         data.filter((l) => !l.closed_at).map((l) => ({
@@ -732,7 +761,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           categoryIds: l.category_ids ?? [],
           tagline: l.tagline ?? '',
           description: l.description ?? '',
-          phone: l.phone ?? '',
+          phone: phones.get(l.id) ?? '',
           services: l.services ?? [],
           availableNow: !!l.available_now,
           liveBookingEnabled: !!l.live_booking_enabled,
@@ -749,12 +778,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshAdminListings = useCallback(async () => {
-    const { data, error } = await supabase
-      .from('business_listings')
-      .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
-      .is('closed_at', null)
-      .order('created_at', { ascending: false });
-    if (error || !data) return;
+    const [{ data, error }, phones] = await Promise.all([
+      supabase
+        .from('business_listings')
+        .select(`${LISTING_COLUMNS}, business_id, listing_status, listing_rejection_reason, created_at`)
+        .is('closed_at', null)
+        .order('created_at', { ascending: false }),
+      fetchListingPhones(),
+    ]);
+    if (error || !data || !phones) return;
     setAdminListings(
       data.map((l) => ({
         id: l.id,
@@ -763,7 +795,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         categoryIds: l.category_ids ?? [],
         tagline: l.tagline ?? '',
         description: l.description ?? '',
-        phone: l.phone ?? '',
+        phone: phones.get(l.id) ?? '',
         services: l.services ?? [],
         availableNow: !!l.available_now,
         liveBookingEnabled: !!l.live_booking_enabled,
@@ -780,23 +812,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshBusinessListings = useCallback(async () => {
-    const [{ data: listingRows, error: listingError }, { data: bizRows }, { data: replyRows }] = await Promise.all([
+    const [{ data: listingRows, error: listingError }, { data: openIds }, { data: replyRows }] = await Promise.all([
       supabase
         .from('business_listings')
-        .select('id, business_id, name, phone, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
+        .select('id, business_id, name, category_ids, tagline, description, services, available_now, live_booking_enabled, booking_days, booking_start_minute, booking_end_minute, booking_slot_minutes, cover_photo_url, display_priority')
         .is('closed_at', null),
-      supabase.from('businesses').select('id, is_approved, business_status'),
+      supabase.rpc('open_business_ids'),
       // Aggregates only, and only for listings with enough history to mean
       // anything — the function decides that, not us. A customer cannot read
       // anyone's requests, so this has to come back through the function.
       supabase.rpc('listing_response_times'),
     ]);
-    if (listingError || !listingRows || !bizRows) return;
-    const bizById = new Map(bizRows.map((b) => [b.id, b]));
-    const visible = listingRows.filter((l) => {
-      const biz = bizById.get(l.business_id);
-      return !!biz && biz.is_approved && biz.business_status === 'active';
-    });
+    if (listingError || !listingRows || !openIds) return;
+    const open = new Set(openIds as string[]);
+    const visible = listingRows.filter((l) => open.has(l.business_id));
     setRawBusinessListings(visible);
     setResponseTimes(
       new Map(
@@ -805,6 +834,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         )
       )
     );
+    // Extras on each business, so the list does not wait for them.
+    const [{ data: founders }, { data: hours }] = await Promise.all([
+      supabase.rpc('founder_listings'),
+      supabase.from('business_hours').select('business_id, hours'),
+    ]);
+    if (founders) setFounderListings(new Set(founders as string[]));
+    if (hours) setOpeningHours(new Map(hours.map((h) => [h.business_id as string, h.hours as OpeningHours])));
   }, []);
 
   const refreshReviews = useCallback(async () => {
@@ -1091,7 +1127,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ]);
         // Deliberately not awaited: a refused permission prompt or a missing
         // APNs key must not hold up the app opening.
-        registerForPushNotifications(session.user.id, { ask: modeRef.current !== 'customer' });
+        registerForPushNotifications(session.user.id, { ask: modeRef.current !== null && modeRef.current !== 'customer' });
       } else {
         setAuthEmail(null);
         setAuthUserId(null);
@@ -1303,11 +1339,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setMode = useCallback((next: UserMode | null) => {
     setModeState(next);
     // Admin is deliberately not persisted — closing the app while in admin
-    // mode should land back on the mode-select screen next time, not
+    // mode should land back on the side used before it next time, not
     // straight into (or in front of) the admin dashboard.
-    if (next === 'admin') return;
-    AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(next));
+    if (next !== 'admin') AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(next));
   }, []);
+
+  // Anyone working through RockServ needs to hear about jobs, so they are asked
+  // on reaching their side. Customers are asked once they have sent something.
+  useEffect(() => {
+    if (authUserId && (mode === 'company' || mode === 'employee' || mode === 'admin')) {
+      registerForPushNotifications(authUserId, { ask: true });
+    }
+  }, [authUserId, mode]);
 
   const signInAdmin = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -1714,22 +1757,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // The picker hands back a file:// path on this device. Storing that meant
   // the other side received a URI that means nothing on their phone, which is
-  // why every received image rendered as an empty box. Upload first, store the
-  // public URL.
+  // why every received image rendered as an empty box. Upload first, store
+  // where it went. ChatPhoto turns that into a link.
   const sendImageMessage = useCallback(
     async (requestId: string, sender: ChatMessageSender, imageUri: string) => {
       const { data: sessionData } = await supabase.auth.getSession();
       const userId = sessionData.session?.user.id;
       if (!userId) return { error: NOT_SIGNED_IN };
-      const { url, error: uploadError } = await uploadBusinessMedia(
-        userId,
-        imageUri,
-        `chat/${requestId}/${Date.now()}.jpg`
-      );
-      if (uploadError || !url) return { error: saveError() };
+      const { stored, error: uploadError } = await uploadChatPhoto(requestId, userId, imageUri);
+      if (uploadError || !stored) return { error: saveError() };
       const { data, error } = await supabase
         .from('chat_messages')
-        .insert({ request_id: requestId, sender, kind: 'image', image_uri: url })
+        .insert({ request_id: requestId, sender, kind: 'image', image_uri: stored })
         .select()
         .single();
       if (error) return { error: saveError(error) };
@@ -1860,6 +1899,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [businessId]
   );
 
+  const [myOpeningHours, setMyOpeningHours] = useState<OpeningHours | null | undefined>(undefined);
+  const hoursFor = useRef<string | undefined>(undefined);
+  const refreshMyOpeningHours = useCallback(async (): Promise<{ error?: string }> => {
+    if (!businessId) return { error: NOT_SIGNED_IN };
+    const { data, error } = await supabase.from('business_hours').select('hours').eq('business_id', businessId).maybeSingle();
+    if (error) return { error: 'Check your connection and try again.' };
+    // Somebody else may have signed in while this was on its way.
+    if (hoursFor.current === businessId) setMyOpeningHours((data?.hours as OpeningHours | undefined) ?? null);
+    return {};
+  }, [businessId]);
+  useEffect(() => {
+    hoursFor.current = businessId;
+    setMyOpeningHours(undefined);
+    if (businessId) void refreshMyOpeningHours();
+  }, [businessId, refreshMyOpeningHours]);
+
+  const saveOpeningHours = useCallback(
+    async (hours: OpeningHours): Promise<{ error?: string }> => {
+      if (!businessId) return { error: NOT_SIGNED_IN };
+      const { error } = await supabase
+        .from('business_hours')
+        .upsert({ business_id: businessId, hours, updated_at: new Date().toISOString() });
+      if (error) return { error: saveError(error) };
+      setMyOpeningHours(hours);
+      setOpeningHours((all) => new Map(all).set(businessId, hours));
+      return {};
+    },
+    [businessId]
+  );
+
   const createListing = useCallback(
     async (profile: Omit<CompanyProfile, 'id'>) => {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -1882,7 +1951,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           booking_end_minute: profile.bookingEndMinute ?? 1020,
           booking_slot_minutes: profile.bookingSlotMinutes ?? 60,
         })
-        .select()
+        .select('id')
         .single();
       if (error || !data) return { error: error?.message ?? 'Could not create listing.' };
       sendPushForEvent(null, 'listing_submitted');
@@ -2088,6 +2157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .upsert({ id: userId, email: sessionEmail, ...profile });
         if (insertError) return { error: insertError.message };
         setCustomerProfile({ id: userId, email: sessionEmail, ...profile });
+        setMode('customer');
         return {};
       }
       const { data, error } = await supabase.auth.signUp({ email, password });
@@ -2103,25 +2173,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .upsert({ id: data.session.user.id, email, ...profile });
       if (insertError) return { error: insertError.message };
       setCustomerProfile({ id: data.session.user.id, email, ...profile });
+      setMode('customer');
       return {};
     },
-    []
+    [setMode]
   );
 
-  const signInCustomer = useCallback(async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message };
-    if (data.session) await fetchCustomerProfile(data.session.user.id);
-    return {};
-  }, [fetchCustomerProfile]);
+  const signIn = useCallback(
+    async (email: string, password: string, side: UserMode, stay?: boolean) => {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) return { error: error.message };
+      const userId = data.session?.user.id;
+      if (!userId) return { error: 'Sign in failed.' };
+      const [customer, company, employee, admin] = await Promise.all([
+        fetchCustomerProfile(userId),
+        fetchBusinessAccount(userId),
+        fetchMyEmployment(userId),
+        fetchIsAdmin(userId),
+      ]);
+      const has: Record<UserMode, boolean> = { customer, company, employee, admin };
+      const order: UserMode[] = ['company', 'employee', 'customer', 'admin'];
+      setMode(stay || has[side] ? side : order.find((m) => has[m]) ?? side);
+      return {};
+    },
+    [fetchCustomerProfile, fetchBusinessAccount, fetchMyEmployment, fetchIsAdmin, setMode]
+  );
 
-  const signOutCustomer = useCallback(async () => {
+  // Ends the session for every side at once, and goes back to browsing. The
+  // auth listener clears everything else this account had loaded.
+  const signOut = useCallback(async () => {
     await unregisterPushToken();
     await supabase.auth.signOut();
     setCustomerProfile(null);
     setBusinessAccount(null);
+    setMyEmployment(null);
     setAuthEmail(null);
-  }, []);
+    setMode(null);
+  }, [setMode]);
 
   const saveCustomerProfile = useCallback(async (profile: CustomerProfile) => {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -2163,20 +2251,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (insertError) return { error: insertError.message };
       sendPushForEvent(null, 'business_applied');
       await fetchBusinessAccount(userId);
+      setMode('company');
       refreshBusinessListings();
       return {};
     },
-    [fetchBusinessAccount, refreshBusinessListings]
-  );
-
-  const signInBusiness = useCallback(
-    async (email: string, password: string) => {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { error: error.message };
-      if (data.session) await fetchBusinessAccount(data.session.user.id);
-      return {};
-    },
-    [fetchBusinessAccount]
+    [fetchBusinessAccount, refreshBusinessListings, setMode]
   );
 
   // Supabase mails the link; RESET_PASSWORD_REDIRECT is where it lands. That
@@ -2205,14 +2284,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const cancelPasswordRecovery = useCallback(async () => {
     setPasswordRecovery(false);
     await supabase.auth.signOut();
-  }, []);
-
-  const signOutBusiness = useCallback(async () => {
-    await unregisterPushToken();
-    await supabase.auth.signOut();
-    setBusinessAccount(null);
-    setCustomerProfile(null);
-    setAuthEmail(null);
   }, []);
 
   const addNotifySignup = useCallback((categoryId: string, contact: string) => {
@@ -2870,7 +2941,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setEmployees([]);
       return;
     }
-    const [{ data: staff }, { data: seatRow }, { data: reqRows }] = await Promise.all([
+    const [{ data: staff }, { data: seatRow }, { data: reqRows }, { data: seats }] = await Promise.all([
       supabase.from('business_employees').select('*').eq('business_id', userId).order('created_at'),
       supabase.from('businesses').select('employee_seats').eq('id', userId).maybeSingle(),
       supabase
@@ -2879,7 +2950,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .eq('business_id', userId)
         .order('created_at', { ascending: false })
         .limit(1),
+      supabase.rpc('team_seats'),
     ]);
+    setFreeSeats(Number((seats as any)?.free ?? 0));
     setEmployees((staff ?? []).map(mapEmployeeRow));
     setEmployeeSeats(seatRow?.employee_seats ?? 0);
     setMyEmployeeAccessRequest(reqRows && reqRows.length > 0 ? mapAccessRequestRow(reqRows[0]) : null);
@@ -2969,16 +3042,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Multi-account: employee side ----------------------------------------
 
-  const signInEmployee = useCallback(
-    async (email: string, password: string) => {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) return { error: error.message };
-      if (data.session) await fetchMyEmployment(data.session.user.id);
-      return {};
-    },
-    [fetchMyEmployment]
-  );
-
   const signUpEmployee = useCallback(async (email: string, password: string) => {
     const { data, error } = await supabase.auth.signUp({ email, password });
     if (error) return { error: error.message };
@@ -3000,9 +3063,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { error } = await supabase.rpc('redeem_employee_invite', { code });
       if (error) return { error: error.message };
       await fetchMyEmployment(userId);
+      setMode('employee');
       return {};
     },
-    [fetchMyEmployment]
+    [fetchMyEmployment, setMode]
   );
 
   // Purely an internal flag for the manager. Completing the job — and with it
@@ -3017,15 +3081,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshRequests]
   );
-
-  const signOutEmployee = useCallback(async () => {
-    await unregisterPushToken();
-    await supabase.auth.signOut();
-    setMyEmployment(null);
-    setAuthEmail(null);
-    setModeState(null);
-    AsyncStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(null));
-  }, []);
 
   // Apple requires an in-app route to delete an account, and specifically
   // does not accept "email support". The work happens in a security-definer
@@ -3058,9 +3113,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!error && data) setEmployeeAccessRequests(data.map(mapAccessRequestRow));
   }, []);
 
+  const fetchTeamSeats = useCallback(async (businessId: string): Promise<TeamSeats | null> => {
+    const { data, error } = await supabase.rpc('team_seats', { p_business: businessId });
+    if (error || !data) return null;
+    const d = data as any;
+    return { free: Number(d.free), paid: Number(d.paid), used: Number(d.used) };
+  }, []);
+
+  const setPaidSeats = useCallback(async (businessId: string, paid: number): Promise<{ error?: string }> => {
+    const { error } = await supabase.rpc('set_paid_seats', { p_business: businessId, p_paid: paid });
+    return error ? { error: saveError(error) } : {};
+  }, []);
+
   const reviewEmployeeAccessRequest = useCallback(
     async (id: string, decision: { approve: boolean; seats?: number; note: string }) => {
       const target = employeeAccessRequests.find((r) => r.id === id);
+      // This is what grants the seats; the request row is only the paper trail.
+      if (decision.approve) {
+        if (!target) return { error: 'That request has gone. Refresh and try again.' };
+        const { error: seatError } = await setPaidSeats(target.businessId, decision.seats ?? 0);
+        if (seatError) return { error: seatError };
+      }
       const { error } = await supabase
         .from('employee_access_requests')
         .update({
@@ -3071,19 +3144,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         })
         .eq('id', id);
       if (error) return { error: error.message };
-      // Approving is what actually grants the seats; the request row is only
-      // the paper trail.
-      if (decision.approve && target) {
-        const { error: seatError } = await supabase
-          .from('businesses')
-          .update({ employee_seats: decision.seats ?? 0 })
-          .eq('id', target.businessId);
-        if (seatError) return { error: seatError.message };
-      }
       await refreshEmployeeAccessRequests();
       return {};
     },
-    [employeeAccessRequests, refreshEmployeeAccessRequests]
+    [employeeAccessRequests, refreshEmployeeAccessRequests, setPaidSeats]
   );
 
   // Free slots are worked out server-side: deciding them means reading the
@@ -3314,6 +3378,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAgreements,
       businessLegal,
       saveBusinessLegal,
+      myOpeningHours,
+      refreshMyOpeningHours,
+      saveOpeningHours,
       requests,
       addRequest,
       updateRequestStatus,
@@ -3351,12 +3418,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authEmail,
       authLoading,
       signUpCustomer,
-      signInCustomer,
-      signOutCustomer,
+      signIn,
+      signOut,
       saveCustomerProfile,
       signUpBusiness,
-      signInBusiness,
-      signOutBusiness,
       sendPasswordReset,
       passwordRecovery,
       updatePassword,
@@ -3425,6 +3490,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVerificationStatus,
       employees,
       employeeSeats,
+      freeSeats,
+      fetchTeamSeats,
+      setPaidSeats,
       refreshEmployees,
       inviteEmployee,
       setEmployeeStatus,
@@ -3433,11 +3501,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myEmployeeAccessRequest,
       assignRequestToEmployee,
       myEmployment,
-      signInEmployee,
       signUpEmployee,
       redeemEmployeeInvite,
       setEmployeeJobDone,
-      signOutEmployee,
       deleteMyAccount,
       employeeAccessRequests,
       refreshEmployeeAccessRequests,
@@ -3474,6 +3540,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       fetchAgreements,
       businessLegal,
       saveBusinessLegal,
+      myOpeningHours,
+      refreshMyOpeningHours,
+      saveOpeningHours,
       requests,
       addRequest,
       updateRequestStatus,
@@ -3511,12 +3580,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       authEmail,
       authLoading,
       signUpCustomer,
-      signInCustomer,
-      signOutCustomer,
+      signIn,
+      signOut,
       saveCustomerProfile,
       signUpBusiness,
-      signInBusiness,
-      signOutBusiness,
       sendPasswordReset,
       passwordRecovery,
       updatePassword,
@@ -3585,6 +3652,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVerificationStatus,
       employees,
       employeeSeats,
+      freeSeats,
+      fetchTeamSeats,
+      setPaidSeats,
       refreshEmployees,
       inviteEmployee,
       setEmployeeStatus,
@@ -3593,11 +3663,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myEmployeeAccessRequest,
       assignRequestToEmployee,
       myEmployment,
-      signInEmployee,
       signUpEmployee,
       redeemEmployeeInvite,
       setEmployeeJobDone,
-      signOutEmployee,
       deleteMyAccount,
       employeeAccessRequests,
       refreshEmployeeAccessRequests,

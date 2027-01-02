@@ -54,9 +54,7 @@ export function usePushTaps(
       const nav = navigationRef as any;
       const names: string[] = navigationRef.isReady() ? (navigationRef.getRootState()?.routeNames ?? []) : [];
       if (!signedIn) {
-        // A customer can look around without logging in, so show them where to.
-        // A business is already being asked.
-        if (target.mode !== 'customer') return;
+        // Anybody can look around without logging in, so show them where to.
         if (names.includes('Profile')) nav.navigate('Profile');
         else timer = setTimeout(open, 250);
         return;

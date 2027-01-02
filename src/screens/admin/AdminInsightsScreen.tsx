@@ -24,6 +24,7 @@ export default function AdminInsightsScreen() {
     categories,
     notifySignups,
     logoutAdmin,
+    setMode,
     requests,
     businessListings,
     refreshRequests,
@@ -246,6 +247,8 @@ export default function AdminInsightsScreen() {
       <AdminAlertsCard />
 
       <View style={{ marginTop: spacing.lg }}>
+        <Button title="Account" variant="secondary" onPress={() => setMode(null)} />
+        <View style={{ height: spacing.sm }} />
         <Button title="Log out of admin" variant="outline" onPress={handleExit} />
       </View>
     </ScrollView>

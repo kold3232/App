@@ -12,8 +12,10 @@ type Choice = 'standard' | 'founder' | 'custom';
 
 /** An admin's view of what one business pays: its free month, its rates, and when they end. */
 export function CommissionPlanEditor({ businessId, onSaved }: { businessId: string; onSaved: () => void }) {
-  const { fetchCommissionPlan, setCommissionPlan, setBusinessFreeUntil } = useApp();
+  const { fetchCommissionPlan, fetchTeamSeats, setCommissionPlan, setBusinessFreeUntil } = useApp();
   const [plan, setPlan] = useState<CommissionPlan | null>(null);
+  // Still true after their 12 months of founder rates are up: the free seats stay.
+  const [isFounder, setIsFounder] = useState(false);
   const [failed, setFailed] = useState(false);
   const [choice, setChoice] = useState<Choice>('standard');
   const [low, setLow] = useState('');
@@ -23,17 +25,18 @@ export function CommissionPlanEditor({ businessId, onSaved }: { businessId: stri
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
-    const found = await fetchCommissionPlan(businessId);
+    const [found, seats] = await Promise.all([fetchCommissionPlan(businessId), fetchTeamSeats(businessId)]);
     setFailed(!found);
     if (!found) return;
     setPlan(found);
+    setIsFounder((seats?.free ?? 0) > 0);
     const now: Choice = found.founder ? 'founder' : found.isStandard ? 'standard' : 'custom';
     setChoice(now);
     setLow(now === 'custom' ? percent(found.rateLow).slice(0, -1) : '');
     setHigh(now === 'custom' ? percent(found.rateHigh).slice(0, -1) : '');
     setUntil(now === 'custom' && found.planUntil ? new Date(found.planUntil).toLocaleDateString('sv-SE', { timeZone: 'Europe/Gibraltar' }) : '');
     setFree(found.ownFreeUntil ? found.ownFreeUntil.slice(0, 10) : '');
-  }, [businessId, fetchCommissionPlan]);
+  }, [businessId, fetchCommissionPlan, fetchTeamSeats]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -115,8 +118,13 @@ export function CommissionPlanEditor({ businessId, onSaved }: { businessId: stri
       </View>
       {choice === 'founder' && (
         <Text style={styles.hint}>
-          {taken} of {FOUNDER_PLACES} founder places taken. After 12 months they go on to the standard rate by themselves.
+          {taken} of {FOUNDER_PLACES} founder places taken. After 12 months they go on to the standard rate by themselves. They also
+          get 2 free team seats and the founder badge.
         </Text>
+      )}
+      {isFounder && choice !== 'founder' && (
+        <Text style={styles.hint}>Saving this takes away their 2 free team seats, their badge and their founder place. The agreement promises
+          founders the seats for as long as it lasts.</Text>
       )}
       {choice === 'custom' && (
         <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
