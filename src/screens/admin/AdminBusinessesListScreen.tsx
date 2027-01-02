@@ -45,8 +45,16 @@ export default function AdminBusinessesListScreen({ navigation }: Props) {
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.header}>
-            <Text style={styles.title}>Businesses</Text>
-            <Text style={styles.subtitle}>{businesses.length} shown</Text>
+            <View style={styles.titleRow}>
+              <View>
+                <Text style={styles.title}>Businesses</Text>
+                <Text style={styles.subtitle}>{businesses.length} shown</Text>
+              </View>
+              <Pressable style={styles.notice} onPress={() => navigation.navigate('Notice')} accessibilityRole="button">
+                <Ionicons name="notifications-outline" size={16} color={colors.textInverse} />
+                <Text style={styles.noticeText}>Send a notification</Text>
+              </Pressable>
+            </View>
             <TextInput
               style={styles.search}
               value={query}
@@ -121,6 +129,9 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.surfaceAlt },
   list: { padding: spacing.lg, paddingBottom: spacing.xl * 2 },
   header: { marginBottom: spacing.md },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: radius.pill, paddingVertical: 10, paddingHorizontal: 15 },
+  noticeText: { color: colors.textInverse, fontSize: 13.5, fontWeight: '700' },
   title: { fontSize: 22, fontWeight: '800', color: colors.text },
   subtitle: { fontSize: 13, color: colors.textMuted, marginTop: 2 },
   search: {

@@ -39,10 +39,53 @@ export async function sendExpoPush(admin: any, messages: PushMessage[]): Promise
       dead.push(messages[index].token);
     }
   });
-  if (dead.length > 0) {
-    await admin.from('push_tokens').delete().in('token', dead);
-    await admin.from('admin_devices').delete().in('token', dead);
-  }
+  await forget(admin, dead);
 
   return messages.length - dead.length;
+}
+
+async function forget(admin: any, dead: string[]): Promise<void> {
+  if (dead.length === 0) return;
+  await admin.from('push_tokens').delete().in('token', dead);
+  await admin.from('admin_devices').delete().in('token', dead);
+}
+
+// The most Expo takes in one go.
+const BATCH = 100;
+
+/**
+ * Sends any number of messages and says which phones Expo accepted them for.
+ *
+ * `unsure` is true when a batch got no answer: it may or may not have gone, so
+ * the caller must not send it again. A batch Expo refused was not sent.
+ */
+export async function sendToMany(admin: any, messages: PushMessage[]): Promise<{ accepted: string[]; unsure: boolean }> {
+  const accepted: string[] = [];
+  let unsure = false;
+  for (let i = 0; i < messages.length; i += BATCH) {
+    const batch = messages.slice(i, i + BATCH);
+    const dead: string[] = [];
+    try {
+      const response = await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(batch.map((m) => ({ to: m.token, title: m.title, body: m.body, sound: 'default', data: m.data ?? {} }))),
+      });
+      if (!response.ok) {
+        console.error('Expo refused a batch', response.status, await response.text());
+        continue;
+      }
+      const result = await response.json();
+      batch.forEach((m, k) => {
+        const ticket = result?.data?.[k];
+        if (ticket?.status === 'ok') accepted.push(m.token);
+        else if (ticket?.details?.error === 'DeviceNotRegistered') dead.push(m.token);
+      });
+    } catch (err) {
+      console.error('No answer from Expo', err);
+      unsure = true;
+    }
+    await forget(admin, dead);
+  }
+  return { accepted, unsure };
 }

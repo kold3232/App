@@ -42,6 +42,8 @@ export function usePushTaps(
       }
       const requestId = typeof data?.requestId === 'string' ? data.requestId : undefined;
       const event = typeof data?.event === 'string' ? data.event : '';
+      // News from RockServ is about no job in particular. Opening the app is enough.
+      if (event === 'notice') return;
       // The right navigator may still be mounting after a cold start.
       if (!navigationRef.isReady() || !modeRef.current) {
         if (attempt < 20) setTimeout(() => open(data, body, attempt + 1), 250);
