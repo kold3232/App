@@ -9,6 +9,7 @@ import { Button, Card, FounderBadge, RatingBadge, SectionLabel } from '../../com
 import { ServiceChat } from '../../components/ServiceChat';
 import { StarRating } from '../../components/StarRating';
 import { useApp } from '../../context/AppContext';
+import { ON_REQUEST, pounds } from '../../utils/servicePrice';
 import { BrowseStackParamList } from '../../navigation/types';
 import { GalleryImage, ServiceLine } from '../../types';
 import { colors, radius, shadow, spacing } from '../../theme';
@@ -109,7 +110,7 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
       {lowestPrice != null && (
         <View>
           <Text style={styles.fromLabel}>Prices from</Text>
-          <Text style={styles.fromPrice}>£{lowestPrice}</Text>
+          <Text style={styles.fromPrice}>{pounds(lowestPrice)}</Text>
         </View>
       )}
       <View style={isDesktop ? { gap: spacing.sm } : { flex: 1, gap: spacing.sm }}>
@@ -155,12 +156,12 @@ export default function CompanyDetailScreen({ route, navigation }: Props) {
               const price =
                 s.priceFrom != null ? (
                   <>
-                    <Text style={styles.servicePriceFrom}>from </Text>£{s.priceFrom}
+                    <Text style={styles.servicePriceFrom}>from </Text>{pounds(s.priceFrom)}
                   </>
                 ) : isDesktop ? (
                   'Price on request'
                 ) : (
-                  'On request'
+                  ON_REQUEST
                 );
               // On a computer the description opens full width under the row
               // its tile is in, so no gaps are left between tiles.
