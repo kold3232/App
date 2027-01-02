@@ -1,10 +1,13 @@
 /** What customers see for a service with no price. Businesses never type it. */
 export const ON_REQUEST = 'On request';
 
-/** 45 is £45 and 12.5 is £12.50. Anything odd saved by hand shows as it is. */
-export function pounds(price: number): string {
-  return `£${typeof price === 'number' && !Number.isInteger(price) ? price.toFixed(2) : price}`;
+/** 45 is "45" and 12.5 is "12.50". Anything odd saved by hand stays as it is. */
+export function priceText(price: number | null): string {
+  if (price == null) return '';
+  return typeof price === 'number' && !Number.isInteger(price) ? price.toFixed(2) : String(price);
 }
+
+export const pounds = (price: number) => `£${priceText(price)}`;
 
 /**
  * What the price box holds after a change. Digits, with pence allowed, and

@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { PriceBox } from '../../components/PriceBox';
 import { Button, Card, Chip, SectionLabel } from '../../components/ui';
 import { useApp } from '../../context/AppContext';
 import { CompanyProfile, GalleryImage } from '../../types';
@@ -21,7 +22,7 @@ import { ListingEditorParams } from '../../navigation/types';
 import { blockedMessageFor } from '../../utils/contactFilter';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
-import { ON_REQUEST, pounds, readPrice, typePrice } from '../../utils/servicePrice';
+import { ON_REQUEST, readPrice, typePrice } from '../../utils/servicePrice';
 
 // The same editor runs in the business app and in the admin panel, so it only
 // assumes a stack that has a ListingEditor route.
@@ -217,6 +218,10 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
     setProfile((p) => ({ ...p, services: p.services.map((s, i) => (i === index ? { ...s, description } : s)) }));
   }
 
+  function priceService(index: number, priceFrom: number | null) {
+    setProfile((p) => ({ ...p, services: p.services.map((s, i) => (i === index ? { ...s, priceFrom } : s)) }));
+  }
+
   function removeService(index: number) {
     setProfile((p) => ({ ...p, services: p.services.filter((_, i) => i !== index) }));
   }
@@ -226,8 +231,12 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
       notify('Name required', 'Give this listing a name so customers know who they’re booking.');
       return;
     }
-    // Same rule as the chat: no phone numbers, emails or cash deals.
     for (const s of profile.services) {
+      if (Number.isNaN(s.priceFrom)) {
+        notify(`Check the price of "${s.name}"`, 'Use digits only, like 45 or 12.50, or leave it blank.');
+        return;
+      }
+      // Same rule as the chat: no phone numbers, emails or cash deals.
       const blocked = s.description ? blockedMessageFor(s.description) : null;
       if (blocked) {
         notify(`Check "${s.name}"`, blocked);
@@ -546,14 +555,12 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             <View style={styles.serviceRow}>
               <Text style={[styles.serviceText, { fontWeight: '700' }]}>
                 {s.name}
-                <Text style={styles.servicePrice}>
-                  {s.priceFrom != null ? `  from ${pounds(s.priceFrom)}` : `  ${ON_REQUEST}`}
-                </Text>
               </Text>
               <Pressable onPress={() => removeService(i)}>
                 <Text style={styles.remove}>Remove</Text>
               </Pressable>
             </View>
+            <PriceBox service={s.name} value={s.priceFrom} onChange={(price) => priceService(i, price)} />
             <TextInput
               style={styles.serviceDescription}
               value={s.description ?? ''}
@@ -707,7 +714,6 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   serviceText: { fontSize: 14, color: colors.text, flex: 1 },
-  servicePrice: { fontWeight: '400', color: colors.textMuted },
   priceHint: { fontSize: 12.5, color: colors.textMuted, marginTop: spacing.sm, marginBottom: spacing.md },
   remove: { fontSize: 12, color: colors.danger, fontWeight: '700' },
   addServiceRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, alignItems: 'center' },
