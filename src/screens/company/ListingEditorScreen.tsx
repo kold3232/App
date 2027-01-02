@@ -21,6 +21,7 @@ import { ListingEditorParams } from '../../navigation/types';
 import { blockedMessageFor } from '../../utils/contactFilter';
 import { colors, radius, shadow, spacing } from '../../theme';
 import { confirmAction, notify } from '../../utils/alert';
+import { ON_REQUEST, pounds, readPrice, typePrice } from '../../utils/servicePrice';
 
 // The same editor runs in the business app and in the admin panel, so it only
 // assumes a stack that has a ListingEditor route.
@@ -202,8 +203,11 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
   function addService() {
     const trimmed = newServiceName.trim();
     if (!trimmed) return;
-    const parsedPrice = newServicePrice.trim() ? parseFloat(newServicePrice) : NaN;
-    const priceFrom = !isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null;
+    const priceFrom = readPrice(newServicePrice);
+    if (priceFrom === undefined) {
+      notify('Check the price', 'Use digits only, like 45 or 12.50, or leave it blank.');
+      return;
+    }
     setProfile((p) => ({ ...p, services: [...p.services, { name: trimmed, priceFrom }] }));
     setNewServiceName('');
     setNewServicePrice('');
@@ -542,7 +546,9 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             <View style={styles.serviceRow}>
               <Text style={[styles.serviceText, { fontWeight: '700' }]}>
                 {s.name}
-                {s.priceFrom != null ? `, from £${s.priceFrom}` : ''}
+                <Text style={styles.servicePrice}>
+                  {s.priceFrom != null ? `  from ${pounds(s.priceFrom)}` : `  ${ON_REQUEST}`}
+                </Text>
               </Text>
               <Pressable onPress={() => removeService(i)}>
                 <Text style={styles.remove}>Remove</Text>
@@ -575,8 +581,8 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             <TextInput
               style={styles.priceInput}
               value={newServicePrice}
-              onChangeText={setNewServicePrice}
-              placeholder="0"
+              onChangeText={(v) => setNewServicePrice((before) => typePrice(before, v))}
+              accessibilityLabel="Price in pounds, optional"
               keyboardType="decimal-pad"
               placeholderTextColor={colors.textFaint}
               selectionColor={colors.primary}
@@ -587,6 +593,7 @@ export default function ListingEditorScreen({ route, navigation }: Props) {
             <Text style={styles.addButtonText}>Add</Text>
           </Pressable>
         </View>
+        <Text style={styles.priceHint}>No set price? Leave it blank and customers see "{ON_REQUEST}".</Text>
 
         {listingId && (
           <>
@@ -700,6 +707,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   serviceText: { fontSize: 14, color: colors.text, flex: 1 },
+  servicePrice: { fontWeight: '400', color: colors.textMuted },
+  priceHint: { fontSize: 12.5, color: colors.textMuted, marginTop: spacing.sm, marginBottom: spacing.md },
   remove: { fontSize: 12, color: colors.danger, fontWeight: '700' },
   addServiceRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md, alignItems: 'center' },
   priceInputWrap: {

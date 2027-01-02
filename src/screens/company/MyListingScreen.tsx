@@ -7,6 +7,7 @@ import { Screen } from '../../components/Screen';
 import { useApp } from '../../context/AppContext';
 import { useGridColumns, useIsDesktop } from '../../lib/layout';
 import { colors, radius, shadow, spacing } from '../../theme';
+import { ON_REQUEST, pounds } from '../../utils/servicePrice';
 
 export default function MyListingScreen() {
   const { myListings, refreshMyListings, categories } = useApp();
@@ -117,8 +118,8 @@ export default function MyListingScreen() {
                           <Text style={styles.statLabel}>{item.services.length === 1 ? 'service' : 'services'}</Text>
                         </View>
                         <View style={styles.stat}>
-                          <Text style={styles.statValue}>{prices.length > 0 ? `£${Math.min(...prices)}` : '—'}</Text>
-                          <Text style={styles.statLabel}>prices from</Text>
+                          <Text style={styles.statValue}>{prices.length > 0 ? pounds(Math.min(...prices)) : item.services.length > 0 ? ON_REQUEST : '—'}</Text>
+                          <Text style={styles.statLabel}>{prices.length > 0 ? 'prices from' : 'prices'}</Text>
                         </View>
                       </View>
                       <View style={{ width: 220, marginTop: spacing.sm }}>

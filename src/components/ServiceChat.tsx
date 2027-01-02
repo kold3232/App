@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { GIBRALTAR_AREAS } from '../data/areas';
 import { useIsDesktop } from '../lib/layout';
 import { colors, radius, shadow, spacing } from '../theme';
+import { pounds } from '../utils/servicePrice';
 import { Company, ServiceLine } from '../types';
 import { notify } from '../utils/alert';
 import { blockedMessageFor } from '../utils/contactFilter';
@@ -87,7 +88,7 @@ export function ServiceChat({
               <Text style={styles.title}>{company.name}</Text>
               <Text style={styles.subtitle}>
                 {service.name}
-                {service.priceFrom != null ? ` · from £${service.priceFrom}` : ''}
+                {service.priceFrom != null ? ` · from ${pounds(service.priceFrom)}` : ' · Price on request'}
               </Text>
             </View>
             <Pressable onPress={onClose} hitSlop={12} style={styles.close} accessibilityLabel="Close chat">
